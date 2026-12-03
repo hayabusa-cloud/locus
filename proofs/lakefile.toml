@@ -1,0 +1,11 @@
+name = "locus"
+defaultTargets = ["Locus", "Audit"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Locus"
+
+[[lean_lib]]
+name = "Audit"

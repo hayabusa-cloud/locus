@@ -24,6 +24,8 @@ profile.cov
 # Go workspace file
 go.work
 go.work.sum
+proofs/.lake/
+proofs/.beam/
 
 # env file
 .env
