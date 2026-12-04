@@ -7,7 +7,7 @@ cd proofs
 lake build
 ```
 
-From the repository root, `bash verify.sh` runs the Go checks, builds the proofs and checks that each theorem named in the public claims exists in the built model. Use `bash verify.sh go` or `bash verify.sh lean` to run either part on its own. [Public claims](../formal/claims.md) · [Theorem reference check](Claims.lean)
+From the repository root, `bash verify.sh` runs the Go checks, builds the proofs and checks that each theorem named in the public claims exists in the built model. Use `bash verify.sh go` or `bash verify.sh lean` to run either part on its own. Set `LAKE` to use a specific `lake` executable. [Public claims](../formal/claims.md) · [Theorem reference check](Claims.lean)
 
 [Locus.lean](Locus.lean) lists every proof module, and the default build checks them together. [Audit.lean](Audit.lean) checks that the required theorems exist and examines the axioms each theorem uses, including through other theorems. It permits only `propext`, `Classical.choice` and `Quot.sound`. A missing required theorem, a local axiom, an unfinished proof using `sorryAx`, or an axiom introduced by native evaluation fails the build.
 
