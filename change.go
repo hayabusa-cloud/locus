@@ -46,7 +46,8 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 	if w.initial.node != 0 {
 		return Batch{Through: sub.Version()}, ErrInitial
 	}
-	out := Batch{Through: Version(w.next.Load() - 1)}
+	first := w.next.Load()
+	out := Batch{Through: Version(first - 1)}
 	if budget <= 0 || len(dst) == 0 {
 		return out, ErrBudget
 	}
@@ -55,6 +56,10 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 	cut := w.closed.Load()
 	if cut == 0 && head&sealed != 0 {
 		cut = limit
+	}
+	var older history
+	if first < limit && first != cut {
+		older = s.history(sub.slot)
 	}
 	for {
 		v := uint64(out.Through) + 1
@@ -69,12 +74,16 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 		if budget == 0 || out.Count == len(dst) {
 			return out, iox.ErrMore
 		}
-		f := s.history(v, head, sub.slot)
+		f, next := s.lookup(&older, v, head, sub.slot)
 		if f == nil {
-			// This version costs one visit and leaves this membership unchanged.
-			budget--
-			out.Through = Version(v)
-			w.next.Store(v + 1)
+			// Each version before next costs one visit and produces no row.
+			next = min(next, v+uint64(budget))
+			if cut != 0 {
+				next = min(next, cut)
+			}
+			budget -= int(next - v)
+			out.Through = Version(next - 1)
+			w.next.Store(next)
 			continue
 		}
 		d := f.change

@@ -31,6 +31,7 @@ From the repository root, `bash verify.sh` runs the Go checks, builds the proofs
 | How does a watch keep its original closing version? Why does an entity ID stay retired when its slot is reused? | [Registration](Locus/Registration.lean), [Identity](Locus/Identity.lean) |
 | Does the tree walk emit every expected event in order? How many visits can a read take? | [Rows](Locus/Rows.lean), [Visits](Locus/Visits.lean), [Cursor](Locus/Cursor.lean), [Work](Locus/Work.lean) |
 | How do snapshot protection, writer-slot release and the response seen by the caller fit together? | [Source](Locus/Source.lean) |
+| How can one scan find every older frame a watch still needs and preserve the visit budget between them? | [Quiet history](Locus/Gap.lean) |
 
 ## What the checks cover
 

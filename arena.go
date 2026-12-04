@@ -59,6 +59,7 @@ type watchSlot struct {
 }
 
 const (
+	frameCount        = 4
 	sealed     uint64 = 1 << 63
 	marker     uint64 = 1 << 15 // A closing version reuses the preceding spatial frame.
 	versionMax uint64 = 1<<47 - 1
@@ -262,43 +263,62 @@ func (s *Space) copyFrame(dst int, base uint64) *frame {
 	return f
 }
 
-// Only a recipient still reading v can dereference its payload.
-func (s *Space) history(v, head uint64, slot int) *frame {
+func wanted(tag, mine uint64, crossed bool) bool {
+	r := tag & recipientMask
+	return r == mine || (r == entityRecipients && crossed)
+}
+
+type history [frameCount]uint64
+
+// A watch keeps every older frame it still needs at its original address.
+// Sample each address once, before this Read advances the watch.
+func (s *Space) history(slot int) (ages history) {
 	mine := watchRecipient(slot)
-	wanted := func(tag uint64, crossed bool) bool {
-		r := tag & recipientMask
-		return r == mine || (r == entityRecipients && crossed)
+	for i := range s.frames {
+		f := &s.frames[i]
+		crossed := f.crossed(slot)
+		tag := f.state.Load()
+		if wanted(tag, mine, crossed) {
+			ages[i] = tag >> recipientBits
+		}
 	}
-	if v == version(head) {
+	return ages
+}
+
+// Return the frame owed at v, or the next version to check.
+func (s *Space) lookup(older *history, v, head uint64, slot int) (*frame, uint64) {
+	next := version(head)
+	if v == next {
 		if head&marker != 0 {
-			return nil
+			return nil, v + 1
 		}
 		f := &s.frames[frameIndex(head)]
 		// Read the bit before validating the tag. A later occupant can
 		// change either, but cannot restore this published version.
 		crossed := f.crossed(slot)
 		tag := f.state.Load()
-		if tag>>recipientBits == 0 && wanted(tag, crossed) {
+		mine := watchRecipient(slot)
+		if tag>>recipientBits == 0 && wanted(tag, mine, crossed) {
 			// A writer can stop immediately after publishing. Validate the
 			// reservation against the sampled head. If the head advanced,
 			// its successor first finalized this version.
 			if s.head.Load() == head {
-				return f
+				return f, v
 			}
 			tag = f.state.Load()
 		}
-		if tag>>recipientBits == v && wanted(tag, crossed) {
-			return f
+		if tag>>recipientBits == v && wanted(tag, mine, crossed) {
+			return f, v
 		}
-		return nil
+		return nil, v + 1
 	}
-	for i := range s.frames {
-		f := &s.frames[i]
-		crossed := f.crossed(slot)
-		state := f.state.Load()
-		if state>>recipientBits == v && wanted(state, crossed) {
-			return f
+	for i, at := range older {
+		if at == v {
+			return &s.frames[i], v
+		}
+		if v < at && at < next {
+			next = at
 		}
 	}
-	return nil
+	return nil, next
 }

@@ -13,6 +13,7 @@ import Locus.Enclosure
 import Locus.Endpoints
 import Locus.Equality
 import Locus.Execution
+import Locus.Gap
 import Locus.Geometry
 import Locus.Identity
 import Locus.Index

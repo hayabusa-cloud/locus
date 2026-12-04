@@ -61,7 +61,7 @@ type Space struct {
 	identity *identity
 	config   Config
 	head     atomic.Uint64
-	frames   [4]frame
+	frames   [frameCount]frame
 	lanes    []lane
 	views    []viewSlot
 	watches  []watchSlot

@@ -6,6 +6,7 @@ package locus_test
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 
@@ -211,6 +212,117 @@ func TestRowlessRegionHistory(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestReadAcrossQuietHistory(t *testing.T) {
+	const gap = 32
+	for _, dim := range []int{2, 3} {
+		s := newSpace(t, config(dim))
+		insert(t, s, point(t, -2, dim))
+		right, _ := insert(t, s, point(t, 2, dim))
+		w, err := s.Watch(watchBox(t, dim, -2, -1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial(t, w)
+		quiet := func(hi int32) {
+			t.Helper()
+			for i := range gap {
+				if _, err := w.Region(watchBox(t, dim, int32(-3+i%2), hi)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		quiet(-1)
+		// This move emits no rows but needs a root visit and two leaf visits.
+		moved, err := w.Region(watchBox(t, dim, -2, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiet(0)
+		entered, err := s.Replace(right, point(t, 0, dim))
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiet(0)
+		cut, err := w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range gap {
+			if _, err := s.Replace(right, point(t, int32(3+i%2), dim)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var row [1]locus.Change
+		check := func(budget int, want locus.Batch, control error) {
+			t.Helper()
+			if got, err := w.Read(row[:], budget); got != want || err != control {
+				t.Fatalf("%dD, budget %d: got %+v, %v; want %+v, %v", dim, budget, got, err, want, control)
+			}
+		}
+		check(gap+1, locus.Batch{Through: moved - 1}, iox.ErrMore)
+		check(1, locus.Batch{Through: moved - 1}, iox.ErrMore)
+		check(gap, locus.Batch{Through: entered - 2}, iox.ErrMore)
+		check(math.MaxInt, locus.Batch{Through: entered, Count: 1}, iox.ErrMore)
+		if row[0] != (locus.Change{ID: right, Kind: locus.Enter, Version: entered}) {
+			t.Fatal(row[0])
+		}
+		check(math.MaxInt, locus.Batch{Through: cut - 1, Closed: cut}, nil)
+	}
+}
+
+func TestReadFourRetainedCrossings(t *testing.T) {
+	c := config(2)
+	c.Subscriptions = 6
+	s := newSpace(t, c)
+	in, out := point(t, 0, 2), point(t, 1, 2)
+	id, _ := insert(t, s, out)
+	watch := func(region locus.Shape) locus.Subscription {
+		t.Helper()
+		w, err := s.Watch(region)
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial(t, w)
+		return w
+	}
+	// Each foreign close adds a quiet version without claiming another frame.
+	var other [5]locus.Subscription
+	for i := range other {
+		other[i] = watch(point(t, 9, 2))
+	}
+	w := watch(in)
+	var want [4]locus.Change
+	for i := range other {
+		if _, err := other[i].Close(); err != nil {
+			t.Fatal(err)
+		}
+		if i < len(want) {
+			target, kind := in, locus.Enter
+			if i%2 == 1 {
+				target, kind = out, locus.Exit
+			}
+			v, err := s.Replace(id, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want[i] = locus.Change{ID: id, Version: v, Kind: kind}
+		}
+	}
+	if _, err := s.Replace(id, in); err != iox.ErrWouldBlock {
+		t.Fatal("four retained crossings", err)
+	}
+	cut, err := s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows [5]locus.Change
+	batch, err := w.Read(rows[:], math.MaxInt)
+	if err != nil || batch != (locus.Batch{Through: cut - 1, Closed: cut, Count: 4}) ||
+		[4]locus.Change(rows[:4]) != want {
+		t.Fatal(batch, err, rows)
 	}
 }
 
