@@ -64,6 +64,107 @@ func TestGeometryOracle(t *testing.T) {
 	}
 }
 
+func TestShapeEquality(t *testing.T) {
+	for _, dim := range []int{2, 3} {
+		var points [][3]int32
+		for x := int32(-1); x <= 1; x++ {
+			for y := int32(-1); y <= 1; y++ {
+				for z := int32(-1); z <= 1; z++ {
+					if dim == 3 || z == 0 {
+						points = append(points, [3]int32{x, y, z})
+					}
+				}
+			}
+		}
+		byHits := make(map[uint32]locus.Shape)
+		check := func(input spec.Shape) {
+			t.Helper()
+			shape := makeShape(t, input)
+			var hits uint32
+			for i, p := range points {
+				probe := spec.Shape{Dim: dim, A: p}
+				want := spec.Intersects(input, probe)
+				if shape.Intersects(makeShape(t, probe)) != want {
+					t.Fatalf("wrong contact for %v at %v", input, p)
+				}
+				if want {
+					hits |= 1 << i
+				}
+			}
+			if old, ok := byHits[hits]; ok && old != shape {
+				t.Fatalf("%v has the same point hits as %v but a different Shape", input, old)
+			}
+			byHits[hits] = shape
+		}
+		boxes := 0
+		for _, a := range points {
+			check(spec.Shape{Dim: dim, A: a})
+			check(spec.Shape{Dim: dim, A: a, Radius: 1})
+			for _, b := range points {
+				if a[0] <= b[0] && a[1] <= b[1] && a[2] <= b[2] {
+					check(spec.Shape{Dim: dim, Box: true, A: a, B: b})
+					boxes++
+				}
+			}
+		}
+		if want := boxes + len(points); len(byHits) != want {
+			t.Fatalf("%dD distinct shapes: got %d, want %d", dim, len(byHits), want)
+		}
+	}
+}
+
+func TestMortonBitOrder(t *testing.T) {
+	for _, dim := range []int{2, 3} {
+		var want [62]locus.ID // Two equal keys and one entity for each of the 60 key bits.
+		c := config(dim)
+		c.Entities = len(want)
+		s := newSpace(t, c)
+		origin := spec.Shape{Dim: dim, A: [3]int32{-locus.Limit, -locus.Limit, -locus.Limit}}
+		skip := 0
+		if dim == 3 {
+			skip = 10
+		}
+		// Insert in reverse key order so slot order cannot hide a misplaced bit.
+		for bit := 59; bit >= 0; bit-- {
+			p := origin
+			p.A[bit%dim] += 1 << (bit/dim + skip)
+			want[bit+2], _ = insert(t, s, makeShape(t, p))
+		}
+		tie := origin
+		if dim == 3 {
+			// Opposite corners of the first cell still have the same key.
+			for axis := range dim {
+				tie.A[axis] += 1023
+			}
+		} else {
+			tie.Radius = 1
+		}
+		want[0], _ = insert(t, s, makeShape(t, tie))
+		want[1], _ = insert(t, s, makeShape(t, origin))
+
+		view, err := s.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		domain := spec.Shape{Box: true, Dim: dim, A: origin.A, B: [3]int32{locus.Limit, locus.Limit, locus.Limit}}
+		cur, err := view.Query(makeShape(t, domain))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows [len(want) + 1]locus.Entity
+		n, err := cur.Next(rows[:], 256)
+		view.Release()
+		if err != nil || n != len(want) {
+			t.Fatalf("%dD query returned %d entities and %v", dim, n, err)
+		}
+		for i, id := range want {
+			if rows[i].ID != id {
+				t.Fatalf("%dD rank %d: got %v, want %v", dim, i, rows[i].ID, id)
+			}
+		}
+	}
+}
+
 func TestGeometryBoundaries(t *testing.T) {
 	for _, dim := range []int{2, 3} {
 		ball := spec.Shape{Dim: dim, Radius: 5}
@@ -116,6 +217,18 @@ func TestGeometryDimensions(t *testing.T) {
 
 func TestGeometryAtLimit(t *testing.T) {
 	for _, dim := range []int{2, 3} {
+		// Clipping the bounds of these balls to the coordinate domain gives
+		// the same box. A legal point on the larger ball distinguishes them.
+		corner := [3]int32{locus.Limit, locus.Limit, locus.Limit}
+		inset := [3]int32{locus.Limit - 1, locus.Limit - 1, locus.Limit - 1}
+		tip := corner
+		tip[0] = 0
+		p := makeShape(t, spec.Shape{Dim: dim, A: tip})
+		outer := makeShape(t, spec.Shape{Dim: dim, A: corner, Radius: locus.Limit})
+		inner := makeShape(t, spec.Shape{Dim: dim, A: inset, Radius: locus.Limit - 1})
+		if outer == inner || !outer.Intersects(p) || inner.Intersects(p) {
+			t.Fatalf("%dD boundary point failed to distinguish the two balls", dim)
+		}
 		a := spec.Shape{Dim: dim, A: [3]int32{-locus.Limit}, Radius: locus.Limit}
 		b := a
 		b.A[0] = locus.Limit

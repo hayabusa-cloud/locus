@@ -1,0 +1,304 @@
+// ©Hayabusa Cloud Co., Ltd. 2026. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package locus
+
+import (
+	"math/bits"
+	"sync/atomic"
+
+	"code.hybscloud.com/iox"
+	"code.hybscloud.com/spin"
+)
+
+type record struct {
+	shape      Shape
+	generation uint64
+	key        uint64
+	live       bool
+}
+
+type registration struct {
+	region Shape
+	lease  uint64
+}
+
+type crossingWord struct {
+	changed atomic.Uint64 // Reclaimers and readers may sample this during address reuse.
+	inside  uint64        // Membership after the edit, read from a protected frame.
+}
+
+type frame struct {
+	state     atomic.Uint64
+	entities  []record
+	order     []uint32
+	count     int
+	tree      []bounds
+	watches   []registration
+	crossings []crossingWord
+	change    delta
+}
+
+type lane struct {
+	busy   atomic.Bool
+	hazard atomic.Uint64
+}
+
+type viewSlot struct {
+	lease  atomic.Uint64
+	hazard atomic.Uint64
+}
+
+type watchSlot struct {
+	lease   atomic.Uint64
+	next    atomic.Uint64 // First version the subscription still needs to read.
+	initial traversal
+	changes walk
+	closed  atomic.Uint64 // Individual closing version, zero while open.
+}
+
+const (
+	sealed     uint64 = 1 << 63
+	marker     uint64 = 1 << 15 // A closing version reuses the preceding spatial frame.
+	versionMax uint64 = 1<<47 - 1
+	leaseMax   uint64 = 1<<64 - 4
+
+	// A free frame has tag zero. A private frame holds just its recipient.
+	// Publication adds the 47-bit version above the recipient.
+	recipientBits    = 17
+	recipientMask    = 1<<recipientBits - 1
+	entityRecipients = 1
+	noRecipient      = recipientMask // Above every subscription slot code.
+)
+
+func watchRecipient(slot int) uint64 { return uint64(slot) + 2 }
+
+func version(token uint64) uint64 { return (token &^ sealed) >> 16 }
+func frameIndex(token uint64) int { return int(token & 3) }
+
+func closeToken(base uint64) uint64 {
+	return (version(base)+1)<<16 | marker | uint64(frameIndex(base))
+}
+
+func (s *Space) claimLane() (int, error) {
+	for i := range s.lanes {
+		if s.lanes[i].busy.CompareAndSwap(false, true) {
+			return i, nil
+		}
+	}
+	return 0, iox.ErrWouldBlock
+}
+
+func (s *Space) releaseLane(i int) {
+	s.lanes[i].hazard.Store(0)
+	s.lanes[i].busy.Store(false)
+}
+
+func claimLease(word *atomic.Uint64) (uint64, bool) {
+	old := word.Load()
+	if old&3 != 0 || old >= leaseMax {
+		return 0, false
+	}
+	return old + 1, word.CompareAndSwap(old, old+1)
+}
+
+func releaseLease(word *atomic.Uint64, lease uint64) {
+	word.Store(lease + 3)
+}
+
+func (s *Space) protect(hazard *atomic.Uint64) uint64 {
+	var wait spin.Wait
+	for {
+		token := s.head.Load()
+		hazard.Store(token)
+		if s.head.Load() == token {
+			if token&marker == 0 {
+				state := &s.frames[frameIndex(token)].state
+				if tag := state.Load(); tag>>recipientBits == 0 {
+					state.CompareAndSwap(tag, version(token)<<recipientBits|tag)
+				}
+			}
+			return token
+		}
+		wait.Once()
+	}
+}
+
+// claim reads only atomic metadata until it owns the frame. The caller keeps
+// its starting frame protected before and throughout the scan.
+func (s *Space) claim(base, recipient uint64) int {
+	f := &s.frames[frameIndex(base)]
+	for i := range s.frames {
+		state := s.frames[i].state.Load()
+		v := state >> recipientBits
+		if i == frameIndex(base) || (state != 0 && v == 0) || v >= version(base) {
+			continue
+		}
+		if state != 0 && (s.retained(f, &s.frames[i], v, state&recipientMask) || s.protected(i)) {
+			continue
+		}
+		if s.frames[i].state.CompareAndSwap(state, recipient) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Space) protected(index int) bool {
+	for i := range s.lanes {
+		if h := s.lanes[i].hazard.Load(); h != 0 && frameIndex(h) == index {
+			return true
+		}
+	}
+	for i := range s.views {
+		if h := s.views[i].hazard.Load(); h != 0 && frameIndex(h) == index {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Space) retained(base, candidate *frame, v, recipient uint64) bool {
+	if recipient != entityRecipients {
+		if recipient == noRecipient {
+			return false
+		}
+		i := int(recipient) - 2
+		return s.watches[i].needs(base.watches[i], v)
+	}
+	for group := range candidate.crossings {
+		for marked := candidate.crossings[group].changed.Load(); marked != 0; marked &= marked - 1 {
+			i := 64*group + bits.TrailingZeros64(marked)
+			if s.watches[i].needs(base.watches[i], v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w *watchSlot) needs(r registration, v uint64) bool {
+	if r.lease == 0 || w.lease.Load() != r.lease {
+		return false
+	}
+	next := w.next.Load()
+	closed := w.closed.Load()
+	// Watch sets next before publishing this lease. It only advances afterward.
+	return w.lease.Load() == r.lease && v >= next && (closed == 0 || v < closed)
+}
+
+type contactSource uint8
+
+const (
+	testContact contactSource = iota
+	beforeContact
+	afterContact
+	emptyContact
+)
+
+func (f *frame) contactSource(shape Shape) contactSource {
+	if shape.dim == 0 {
+		return emptyContact
+	}
+	if f.change.kind == entityOp {
+		switch shape {
+		case f.entities[f.change.slot].shape:
+			return afterContact
+		case f.change.before:
+			return beforeContact
+		}
+	}
+	return testContact
+}
+
+func (word *crossingWord) contacts(source contactSource, watches []registration, shape Shape) uint64 {
+	switch source {
+	case afterContact:
+		return word.inside
+	case beforeContact:
+		return word.inside ^ word.changed.Load()
+	case emptyContact:
+		return 0
+	}
+	var mask uint64
+	for bit := range watches {
+		r := &watches[bit]
+		if r.lease != 0 && shape.Intersects(r.region) {
+			mask |= uint64(1) << bit
+		}
+	}
+	return mask
+}
+
+func (f *frame) markCrossings(base *frame, after Shape) {
+	// Contact depends on the shapes and regions, even when the entity IDs
+	// differ. The protected frame supplies both ends of its entity move.
+	before := f.change.before
+	oldSource, newSource := base.contactSource(before), base.contactSource(after)
+	for group := range f.crossings {
+		start := group * 64
+		watches := f.watches[start:min(start+64, len(f.watches))]
+		word := &base.crossings[group]
+		old := word.contacts(oldSource, watches, before)
+		next := word.contacts(newSource, watches, after)
+		f.crossings[group].inside = next
+		f.crossings[group].changed.Store(old ^ next)
+	}
+}
+
+func (f *frame) crossed(slot int) bool {
+	return f.crossings[slot/64].changed.Load()&(uint64(1)<<(slot%64)) != 0
+}
+
+func (s *Space) copyFrame(dst int, base uint64) *frame {
+	f, old := &s.frames[dst], &s.frames[frameIndex(base)]
+	copy(f.entities, old.entities)
+	copy(f.order, old.order)
+	f.count = old.count
+	copy(f.tree, old.tree)
+	copy(f.watches, old.watches)
+	f.change = delta{}
+	return f
+}
+
+// Only a recipient still reading v can dereference its payload.
+func (s *Space) history(v, head uint64, slot int) *frame {
+	mine := watchRecipient(slot)
+	wanted := func(tag uint64, crossed bool) bool {
+		r := tag & recipientMask
+		return r == mine || (r == entityRecipients && crossed)
+	}
+	if v == version(head) {
+		if head&marker != 0 {
+			return nil
+		}
+		f := &s.frames[frameIndex(head)]
+		// Read the bit before validating the tag. A later occupant can
+		// change either, but cannot restore this published version.
+		crossed := f.crossed(slot)
+		tag := f.state.Load()
+		if tag>>recipientBits == 0 && wanted(tag, crossed) {
+			// A writer can stop immediately after publishing. Validate the
+			// reservation against the sampled head. If the head advanced,
+			// its successor first finalized this version.
+			if s.head.Load() == head {
+				return f
+			}
+			tag = f.state.Load()
+		}
+		if tag>>recipientBits == v && wanted(tag, crossed) {
+			return f
+		}
+		return nil
+	}
+	for i := range s.frames {
+		f := &s.frames[i]
+		crossed := f.crossed(slot)
+		state := f.state.Load()
+		if state>>recipientBits == v && wanted(state, crossed) {
+			return f
+		}
+	}
+	return nil
+}

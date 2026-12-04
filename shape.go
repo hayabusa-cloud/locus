@@ -14,18 +14,14 @@ var ErrShape = errors.New("locus: invalid shape")
 
 // Shape represents a point, disk, ball, rectangle or box, including its boundary.
 // Coordinates and radii are integer multiples of the space's fixed unit.
-// Shapes are immutable and can be shared. The zero value is invalid.
+// Shapes are immutable and comparable. Equal regions in the same dimension
+// have equal Shape values. The zero value is invalid.
 type Shape struct {
-	a, b [3]int32
+	a, b [3]int32 // Box endpoints. For a ball, both hold its center.
 	r    int32
 	dim  uint8
-	kind uint8
+	box  bool // Distinct endpoints select the box intersection test.
 }
-
-const (
-	ballKind uint8 = 1
-	boxKind  uint8 = 2
-)
 
 // Point constructs a point in two dimensions.
 func Point(x, y int32) (Shape, error) { return Circle(x, y, 0) }
@@ -35,22 +31,24 @@ func Point3(x, y, z int32) (Shape, error) { return Sphere(x, y, z, 0) }
 
 // Circle constructs a closed disk with a nonnegative radius.
 func Circle(x, y, radius int32) (Shape, error) {
-	return checkedShape(Shape{a: [3]int32{x, y}, r: radius, dim: 2, kind: ballKind})
+	center := [3]int32{x, y}
+	return checkedShape(Shape{a: center, b: center, r: radius, dim: 2})
 }
 
 // Sphere constructs a closed ball with a nonnegative radius.
 func Sphere(x, y, z, radius int32) (Shape, error) {
-	return checkedShape(Shape{a: [3]int32{x, y, z}, r: radius, dim: 3, kind: ballKind})
+	center := [3]int32{x, y, z}
+	return checkedShape(Shape{a: center, b: center, r: radius, dim: 3})
 }
 
 // Rect constructs a closed rectangle with ordered endpoints on each axis.
 func Rect(x0, y0, x1, y1 int32) (Shape, error) {
-	return checkedShape(Shape{a: [3]int32{x0, y0}, b: [3]int32{x1, y1}, dim: 2, kind: boxKind})
+	return checkedShape(Shape{a: [3]int32{x0, y0}, b: [3]int32{x1, y1}, dim: 2})
 }
 
 // Box constructs a closed box with ordered endpoints on each axis.
 func Box(x0, y0, z0, x1, y1, z1 int32) (Shape, error) {
-	return checkedShape(Shape{a: [3]int32{x0, y0, z0}, b: [3]int32{x1, y1, z1}, dim: 3, kind: boxKind})
+	return checkedShape(Shape{a: [3]int32{x0, y0, z0}, b: [3]int32{x1, y1, z1}, dim: 3})
 }
 
 func checkedShape(s Shape) (Shape, error) {
@@ -58,10 +56,11 @@ func checkedShape(s Shape) (Shape, error) {
 		return Shape{}, ErrShape
 	}
 	for i := range int(s.dim) {
-		if s.a[i] < -Limit || s.a[i] > Limit || s.b[i] < -Limit || s.b[i] > Limit || (s.kind == boxKind && s.a[i] > s.b[i]) {
+		if s.a[i] < -Limit || s.a[i] > s.b[i] || s.b[i] > Limit {
 			return Shape{}, ErrShape
 		}
 	}
+	s.box = s.a != s.b
 	return s, nil
 }
 
@@ -74,29 +73,37 @@ func (s Shape) Intersects(t Shape) bool {
 	if s.dim == 0 || s.dim != t.dim {
 		return false
 	}
-	if s.kind == boxKind && t.kind == boxKind {
-		for i := range int(s.dim) {
-			if s.a[i] > t.b[i] || t.a[i] > s.b[i] {
+	if t.box {
+		return s.intersectsBox(&t.a, &t.b)
+	}
+	if s.box {
+		return t.intersectsBox(&s.a, &s.b)
+	}
+	var distance int64
+	for i, center := range s.a[:s.dim] {
+		delta := int64(center) - int64(t.a[i])
+		distance += delta * delta
+	}
+	radius := int64(s.r) + int64(t.r)
+	return distance <= radius*radius
+}
+
+// intersectsBox accepts ordered endpoints, including the full extent of a tree node.
+func (s *Shape) intersectsBox(lo, hi *[3]int32) bool {
+	if s.r == 0 {
+		for i, lower := range s.a[:s.dim] {
+			if lower > hi[i] || lo[i] > s.b[i] {
 				return false
 			}
 		}
 		return true
 	}
-	if s.kind == boxKind {
-		s, t = t, s
-	}
 	var distance int64
-	for i := range int(s.dim) {
-		p := int64(t.a[i])
-		if t.kind == boxKind {
-			p = min(max(int64(s.a[i]), p), int64(t.b[i]))
-		}
-		delta := int64(s.a[i]) - p
+	for i, center := range s.a[:s.dim] {
+		nearest := min(max(center, lo[i]), hi[i])
+		delta := int64(center) - int64(nearest)
 		distance += delta * delta
 	}
 	radius := int64(s.r)
-	if t.kind == ballKind {
-		radius += int64(t.r)
-	}
 	return distance <= radius*radius
 }

@@ -1,0 +1,215 @@
+// ©Hayabusa Cloud Co., Ltd. 2026. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package locus
+
+import (
+	"code.hybscloud.com/iox"
+	"code.hybscloud.com/spin"
+)
+
+// Subscription tracks entities that intersect one region. Give the subscription
+// and all its copies a single owner. Other Space operations can run concurrently.
+// To release its slot, finish reading after Close or call Cancel.
+type Subscription struct {
+	space *Space
+	slot  int
+	lease uint64
+	token uint64
+}
+
+// Watch starts a subscription at one version. Initial lists the members at that
+// version, and Read returns later changes.
+func (s *Space) Watch(region Shape) (Subscription, error) {
+	if region.Dimensions() != s.config.Dimensions {
+		return Subscription{}, ErrShape
+	}
+	if s.head.Load()&sealed != 0 {
+		return Subscription{}, ErrClosed
+	}
+	li, err := s.claimLane()
+	if err != nil {
+		return Subscription{}, err
+	}
+	defer s.releaseLane(li)
+	var sub Subscription
+	exhausted := 0
+	for i := range s.watches {
+		if lease, ok := claimLease(&s.watches[i].lease); ok {
+			sub = Subscription{space: s, slot: i, lease: lease}
+			break
+		} else if s.watches[i].lease.Load() >= leaseMax {
+			exhausted++
+		}
+	}
+	if sub.space == nil {
+		if exhausted > 0 && exhausted == len(s.watches) {
+			return Subscription{}, ErrExhausted
+		}
+		return Subscription{}, iox.ErrWouldBlock
+	}
+	w := &s.watches[sub.slot]
+	w.closed.Store(0)
+	w.changes = walk{}
+	committed := false
+	defer func() {
+		if !committed {
+			sub.release()
+		}
+	}()
+	var wait spin.Wait
+	for {
+		base := s.protect(&s.lanes[li].hazard)
+		if base&sealed != 0 {
+			return Subscription{}, ErrClosed
+		}
+		v := version(base) + 1
+		if v > versionMax-uint64(len(s.watches))-1 {
+			return Subscription{}, ErrExhausted
+		}
+		dst := s.claim(base, watchRecipient(sub.slot))
+		if dst < 0 {
+			return Subscription{}, iox.ErrWouldBlock
+		}
+		f := s.copyFrame(dst, base)
+		f.watches[sub.slot] = registration{region: region, lease: sub.lease}
+		f.change = delta{kind: watchOp, slot: sub.slot}
+		w.initial = traversal{walk: newWalk(s.leaves, f.count), region: region}
+		w.next.Store(v)
+		token := v<<16 | uint64(dst)
+		if s.head.CompareAndSwap(base, token) {
+			sub.token = token
+			committed = true
+			return sub, nil
+		}
+		f.state.Store(0)
+		wait.Once()
+	}
+}
+
+// Version returns the version at which the subscription started, even after release.
+func (s Subscription) Version() Version { return Version(version(s.token)) }
+
+func (s Subscription) valid() bool {
+	return s.space != nil && s.space.watches[s.slot].lease.Load() == s.lease
+}
+
+// Initial copies entities that intersected the region when the subscription began.
+// Each call visits at most budget tree nodes. Later updates do not affect these
+// results. Call Initial until it returns nil before calling Read.
+func (sub Subscription) Initial(dst []Entity, budget int) (int, error) {
+	if !sub.valid() {
+		return 0, ErrStale
+	}
+	s, w := sub.space, &sub.space.watches[sub.slot]
+	if w.initial.node == 0 {
+		return 0, nil
+	}
+	n, err := w.initial.read(s, &s.frames[frameIndex(sub.token)], dst, budget)
+	if err == nil {
+		w.next.Store(version(sub.token) + 1)
+	}
+	return n, err
+}
+
+// Region atomically changes the subscription's region. Initial still uses the
+// starting region. Passing the current region uses no new version.
+func (sub Subscription) Region(region Shape) (Version, error) {
+	if !sub.valid() {
+		return 0, ErrStale
+	}
+	if region.Dimensions() != sub.space.config.Dimensions {
+		return 0, ErrShape
+	}
+	return sub.mutate(regionOp, region)
+}
+
+// Close records the subscription's end version without acquiring a frame.
+// Repeated calls return that version until the subscription is released.
+// Finish Initial and call Read until it returns nil to keep all pending events,
+// or call Cancel to discard them.
+func (sub Subscription) Close() (Version, error) {
+	if !sub.valid() {
+		return 0, ErrStale
+	}
+	return sub.mutate(closeOp, Shape{})
+}
+
+func (sub Subscription) mutate(op uint8, region Shape) (Version, error) {
+	s, w := sub.space, &sub.space.watches[sub.slot]
+	if cut := w.closed.Load(); cut != 0 {
+		return closedResult(op, cut)
+	}
+	li, err := s.claimLane()
+	if err != nil {
+		if head := s.head.Load(); head&sealed != 0 {
+			return closedResult(op, version(head))
+		}
+		return 0, err
+	}
+	defer s.releaseLane(li)
+	var wait spin.Wait
+	for {
+		base := s.protect(&s.lanes[li].hazard)
+		if base&sealed != 0 {
+			return closedResult(op, version(base))
+		}
+		old := &s.frames[frameIndex(base)]
+		r := &old.watches[sub.slot]
+		if op == regionOp && r.region == region {
+			return Version(version(base)), nil
+		}
+		v := version(base) + 1
+		if v > versionMax || (op == regionOp && v > versionMax-uint64(len(s.watches))-1) {
+			return 0, ErrExhausted
+		}
+		if op == closeOp {
+			if s.head.CompareAndSwap(base, closeToken(base)) {
+				w.closed.Store(v)
+				return Version(v), nil
+			}
+			wait.Once()
+			continue
+		}
+		recipient, first := s.regionRecipient(old, sub.slot, &r.region, &region)
+		dst := s.claim(base, recipient)
+		if dst < 0 {
+			return 0, iox.ErrWouldBlock
+		}
+		f := s.copyFrame(dst, base)
+		f.change = delta{kind: op, first: first, slot: sub.slot, before: r.region}
+		f.watches[sub.slot].region = region
+		token := v<<16 | uint64(dst)
+		if s.head.CompareAndSwap(base, token) {
+			return Version(v), nil
+		}
+		f.state.Store(0)
+		wait.Once()
+	}
+}
+
+func closedResult(op uint8, cut uint64) (Version, error) {
+	if op == regionOp {
+		return 0, ErrClosed
+	}
+	return Version(cut), nil
+}
+
+// Cancel closes the subscription and discards its unreturned records.
+// An already released subscription is harmless to cancel.
+func (sub Subscription) Cancel() error {
+	if !sub.valid() {
+		return nil
+	}
+	if _, err := sub.Close(); err != nil {
+		return err
+	}
+	sub.release()
+	return nil
+}
+
+func (sub Subscription) release() {
+	w := &sub.space.watches[sub.slot]
+	w.lease.CompareAndSwap(sub.lease, sub.lease+3)
+}
