@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+    strategy:
+      matrix:
+        go-version: ['1.27.x', 'stable']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+      - run: bash verify.sh go -covermode=atomic -coverpkg=code.hybscloud.com/locus -coverprofile=coverage.out
+      - name: Cross-build Linux test binaries
+        if: matrix.go-version == '1.27.x'
+        run: |
+          for arch in arm64 loong64 riscv64; do
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/locus-$arch.test" .
+          done
+      - uses: codecov/codecov-action@v7
+        if: matrix.go-version == '1.27.x'
+        with:
+          files: coverage.out
+          token: ${{ secrets.CODECOV_TOKEN }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.go-version }}
+          path: coverage.out
+
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the pinned Lean proofs
+        shell: bash
+        run: |
+          pin=$(<proofs/lean-toolchain)
+          version=${pin#leanprover/lean4:v}
+          archive="lean-$version-linux"
+          curl --fail --location --retry 3 \
+            "https://github.com/leanprover/lean4/releases/download/v$version/$archive.tar.zst" \
+            --output "$RUNNER_TEMP/lean.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
+          LAKE="$RUNNER_TEMP/$archive/bin/lake" bash verify.sh lean

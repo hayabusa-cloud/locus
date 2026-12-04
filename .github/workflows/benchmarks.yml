@@ -1,0 +1,47 @@
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+      - name: Record environment
+        run: |
+          go version > environment.txt
+          uname -a >> environment.txt
+          lscpu >> environment.txt
+      - name: Measure
+        shell: bash
+        run: |
+          go test -timeout 120s -run '^$' -bench . -benchmem -benchtime=200ms -count=10 . | tee benchmarks.txt
+          go run ./tools/bench -dimensions 2 -n 10000 > latency-2d.json
+          go run ./tools/bench -dimensions 3 -n 10000 > latency-3d.json
+      - name: Summarize measurements
+        run: |
+          {
+            echo '| Dimensions | Updates/s | Writer return p99 (ns) | Complete through version p99 (ns) |'
+            echo '|---|---:|---:|---:|'
+            jq -r '"| \(.Dimensions)D | \(.SuccessfulPerSecond | round) | \(.PublicationNS.P99) | \(.CompletePrefixNS.P99) |"' latency-{2,3}d.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: measurements
+          path: |
+            environment.txt
+            benchmarks.txt
+            latency-*.json
