@@ -58,7 +58,7 @@ theorem native_vectors [DecidableEq W] (directions : W → Option Bool) (dim : d
     ∃ f : Indexed Unit W (ClosedShape d),
       f.state.entities () = some (spot d 0) ∧ (spot d 0).Admissible ∧ (spot d 1).Admissible ∧
       ∀ w, (f.state.regions w).Admissible ∧
-        spatialVisits ⟨d,ClosedShape.bounds,ClosedShape.isBox⟩ 0 ClosedShape.intersects
+        spatialVisits (ClosedShape.geometry d) 0 ClosedShape.intersects
           w f (.entity () (some (spot d 1))) = [(directions w).map (fun present => ⟨(),present⟩)] := by
   let f : Indexed Unit W (ClosedShape d) :=
     ⟨⟨fun _ => some (spot d 0),fun w => region d (directions w)⟩,[()]⟩
@@ -148,7 +148,7 @@ theorem native_continuation [DecidableEq W] (contactPair : W → Bool × Bool) (
     ∃ f : Indexed Unit W (ClosedShape d), f.state.entities () = some (spot d 0) ∧
       (spot d 0).Admissible ∧ (spot d 1).Admissible ∧ (spot d 2).Admissible ∧
       ∀ w, (f.state.regions w).Admissible ∧
-        let g : Geometry (ClosedShape d) := ⟨d,ClosedShape.bounds,ClosedShape.isBox⟩
+        let g := ClosedShape.geometry d
         let first := SpatialOp.entity () (some (spot d 1))
         let middle := {f with state := spatialApply f.state first}
         let row := fun (p : Option Bool) => [p.map (fun inside => (⟨(),inside⟩ : Event Unit))]

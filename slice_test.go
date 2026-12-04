@@ -17,6 +17,116 @@ func bothChanges(got []locus.Change, a, b locus.Change) bool {
 	return len(got) == 2 && slices.Contains(got, a) && slices.Contains(got, b)
 }
 
+func TestWatchPlane(t *testing.T) {
+	for normal := range 3 {
+		const height = 11
+		at := func(x, y, z int32) (p [3]int32) {
+			p[(normal+1)%3], p[(normal+2)%3], p[normal] = x, y, height+z
+			return p
+		}
+		ball := func(x, y, z, r int32) locus.Shape {
+			return makeShape(t, spec.Shape{Dim: 3, A: at(x, y, z), Radius: r})
+		}
+		s := newSpace(t, config(3))
+		edge, _ := insert(t, s, ball(1, 2, 0, 0))
+		box, _ := insert(t, s, makeShape(t, spec.Shape{Dim: 3, A: at(1, 2, 0), B: at(4, 4, 0), Box: true}))
+		insert(t, s, ball(-3, -3, 0, 0))
+		five, seven := ball(0, 0, 2, 3), ball(0, 0, 3, 4)
+		w, err := s.Watch(five)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if members := initial(t, w); len(members) != 2 || members[edge].Dimensions() != 3 || members[box].Dimensions() != 3 {
+			t.Fatal("initial plane members", members)
+		}
+		// The two plane sections differ between lattice points. Neither 6 nor 7
+		// is a sum of two squares, so every entity on the plane sees the same disk.
+		var rows [1]locus.Change
+		current, next := five, seven
+		published := w.Version()
+		for i := range 9 {
+			v, err := w.Region(next)
+			if err != nil || v != published+1 {
+				t.Fatalf("axis %d paused move %d: version %d after %d, %v", normal, i, v, published, err)
+			}
+			published = v
+			current, next = next, current
+			if i == 0 {
+				b, err := w.Read(rows[:], 1)
+				if b != (locus.Batch{Through: v}) || err != iox.ErrWouldBlock {
+					t.Fatalf("axis %d first visit: %+v, %v", normal, b, err)
+				}
+			}
+		}
+		// Eight moves remain unread. The new point sees the last published
+		// sphere, which includes it even though the first sphere misses it.
+		above, v := insert(t, s, ball(3, 0, 1, 0))
+		got, b, err := changes(t, w)
+		if err != iox.ErrWouldBlock || b.Through != v || !slices.Equal(got, []locus.Change{{ID: above, Version: v, Kind: locus.Enter}}) {
+			t.Fatal("new point off the plane", got, b, err)
+		}
+		v, err = w.Region(five)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, b, err = changes(t, w)
+		if err != iox.ErrWouldBlock || b.Through != v || !slices.Equal(got, []locus.Change{{ID: above, Version: v, Kind: locus.Exit}}) {
+			t.Fatal("point left the sphere", got, b, err)
+		}
+		v, err = w.Region(ball(0, 0, 0, 2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, b, err = changes(t, w)
+		if err != iox.ErrWouldBlock || b.Through != v || !bothChanges(got,
+			locus.Change{ID: edge, Version: v, Kind: locus.Exit}, locus.Change{ID: box, Version: v, Kind: locus.Exit}) {
+			t.Fatal("point and box crossed", got, b, err)
+		}
+		if err := w.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWatchPlaneAtLimit(t *testing.T) {
+	s := newSpace(t, config(3))
+	edge, _ := insert(t, s, point(t, locus.Limit, 3))
+	insert(t, s, makeShape(t, spec.Shape{Dim: 3, A: [3]int32{-locus.Limit, -locus.Limit, 0}}))
+	origin, _ := insert(t, s, point(t, 0, 3))
+	offset := makeShape(t, spec.Shape{Dim: 3, A: [3]int32{0, 0, 1}, Radius: locus.Limit})
+	w, err := s.Watch(offset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if members := initial(t, w); len(members) != 1 {
+		t.Fatal("offset sphere", members)
+	}
+	v, err := w.Region(region(t, locus.Limit, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, b, err := changes(t, w)
+	if err != iox.ErrWouldBlock || b.Through != v || !slices.Equal(got, []locus.Change{{ID: edge, Version: v, Kind: locus.Enter}}) {
+		t.Fatal("tangency at the coordinate limit", got, b, err)
+	}
+	// At height two the small sphere touches the origin. One unit higher its
+	// section is empty, so rounding a negative reach to zero would lose an exit.
+	for i, id := range []locus.ID{edge, origin} {
+		q := makeShape(t, spec.Shape{Dim: 3, A: [3]int32{0, 0, 2 + int32(i)}, Radius: 2})
+		v, err = w.Region(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, b, err = changes(t, w)
+		if err != iox.ErrWouldBlock || b.Through != v || !slices.Equal(got, []locus.Change{{ID: id, Version: v, Kind: locus.Exit}}) {
+			t.Fatal("tangent and empty sections", got, b, err)
+		}
+	}
+	if err := w.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWatchSegment(t *testing.T) {
 	for _, dim := range []int{2, 3} {
 		for axis := range dim {

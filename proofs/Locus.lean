@@ -26,6 +26,7 @@ import Locus.Machine
 import Locus.Morton
 import Locus.Observation
 import Locus.Permutation
+import Locus.Plane
 import Locus.Profile
 import Locus.Progress
 import Locus.Protection

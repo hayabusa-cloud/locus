@@ -7,6 +7,11 @@ def canonical : ClosedShape d → ClosedShape d
   | .ball c 0 => .box (ballExtent c 0) (fun i => by simp [ballExtent])
   | s => s
 
+theorem canonical_bounds (s : ClosedShape d) : s.canonical.bounds = s.bounds := by
+  cases s with
+  | box => rfl
+  | ball c r => cases r <;> rfl
+
 theorem canonical_at (positive : 0 < d) (s : ClosedShape d) (k : Nat) (p : Fin d → Int) :
     s.canonical.containsAt k p ↔ s.containsAt k p := by
   cases s with
@@ -35,11 +40,21 @@ theorem canonical_intersects (positive : 0 < d) (s q : ClosedShape d) :
   apply Bool.eq_iff_iff.mpr
   simp only [intersects_exact positive, canonical_at positive]
 
+theorem intersects_canonical_right (positive : 0 < d) (s q : ClosedShape d) :
+    s.intersects q.canonical = s.intersects q := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [intersects_exact positive,canonical_at positive]
+
 -- Go stores two endpoints per axis and the radius. Its cached choice of
 -- intersection test is determined by whether the endpoints differ.
 def fields : ClosedShape d → {b : BoxCover d // b.Ordered} × Nat
   | .box b h => (⟨b, h⟩, 0)
   | .ball c r => (⟨fun i => ⟨c i, c i⟩, fun i => Int.le_refl (c i)⟩, r)
+
+theorem canonical_isBox (s : ClosedShape d) : s.canonical.isBox = (s.fields.2 == 0) := by
+  cases s with
+  | box => rfl
+  | ball c r => cases r <;> rfl
 
 private def fromFields (f : {b : BoxCover d // b.Ordered} × Nat) : ClosedShape d :=
   match f.2 with

@@ -4,7 +4,11 @@
 
 package locus
 
-import "code.hybscloud.com/iox"
+import (
+	"math/bits"
+
+	"code.hybscloud.com/iox"
+)
 
 // Kind reports whether an entity entered or left a subscription's region.
 type Kind uint8
@@ -134,11 +138,21 @@ func (b *bounds) regionChanged(before, after *Shape) bool {
 	if before.r == 0 && after.r == 0 {
 		return b.clip(before) != b.clip(after)
 	}
-	if axis := b.segmentAxis(int(before.dim)); axis >= 0 {
+	axes := b.varyingAxes()
+	switch axes {
+	case 0, 1, 2, 4: // A point or a segment. A point uses the x axis.
+		axis := bits.TrailingZeros8(max(axes, 1))
 		return before.slice(b, axis) != after.slice(b, axis)
 	}
 	old := before.coverage(b)
-	return old == partial || old != after.coverage(b)
+	if old != partial {
+		return old != after.coverage(b)
+	}
+	if before.dim == 3 && axes != 7 && before.r > 0 && after.r > 0 {
+		normal := bits.TrailingZeros8(^axes)
+		return !b.sameDisk(before, after, normal)
+	}
+	return true
 }
 
 func (shape *Shape) crossing(before, after *Shape) Kind {

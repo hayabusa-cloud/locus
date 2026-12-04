@@ -1,7 +1,6 @@
 import Locus.Frames
-import Locus.Visits
+import Locus.Rows
 import Locus.Scan
-import Locus.Shape
 
 namespace Locus
 
@@ -59,7 +58,7 @@ theorem move_witness [DecidableEq W] (g : Geometry S) (hit : S → S → Bool) (
 theorem native_moves [DecidableEq W] (dim : d = 2 ∨ d = 3) (a : Audience W) :
     ∃ (f : Indexed Unit W (ClosedShape d)) (op : SpatialOp Unit W (ClosedShape d)),
       material op = some a ∧ ∀ w,
-        spatialVisits ⟨d,ClosedShape.bounds,ClosedShape.isBox⟩ 0 ClosedShape.intersects w f op =
+        spatialVisits (ClosedShape.geometry d) 0 ClosedShape.intersects w f op =
           [if a.accepts w then some ⟨(),true⟩ else none] := by
   let p : ClosedShape d := .ball (fun _ => 1) 0
   let q : ClosedShape d := .ball (fun _ => 0) 0

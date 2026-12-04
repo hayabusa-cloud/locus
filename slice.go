@@ -6,18 +6,20 @@ package locus
 
 import "math/bits"
 
-// segmentAxis returns an axis along which all points of b lie, or -1 for a wider extent.
-func (b *bounds) segmentAxis(dim int) int {
-	axis := -1
-	for i := range dim {
-		if b.lo[i] != b.hi[i] {
-			if axis >= 0 {
-				return -1
-			}
-			axis = i
-		}
+// varyingAxes sets one bit for each coordinate that varies across the extent.
+// In a 2D space the third coordinate is always zero.
+func (b *bounds) varyingAxes() uint8 {
+	var axes uint8
+	if b.lo[0] != b.hi[0] {
+		axes |= 1
 	}
-	return max(axis, 0)
+	if b.lo[1] != b.hi[1] {
+		axes |= 2
+	}
+	if b.lo[2] != b.hi[2] {
+		axes |= 4
+	}
+	return axes
 }
 
 // span represents the integral positions [lo, end) along a segment.
@@ -69,4 +71,27 @@ func floorRoot(n uint64) uint64 {
 		}
 		root = next
 	}
+}
+
+// Equal projected centers and levels give every enclosed point or box the same membership.
+func (b *bounds) sameDisk(before, after *Shape, axis int) bool {
+	center := before.a
+	center[axis] = after.a[axis]
+	height := b.lo[axis]
+	return center == after.a && before.diskKey(axis, height) == after.diskKey(axis, height)
+}
+
+func (s *Shape) diskKey(axis int, height int32) int64 {
+	r := int64(s.r)
+	h := int64(s.a[axis]) - int64(height)
+	n := r*r - h*h
+	if n < 0 {
+		return -1
+	}
+	// Squared grid distances exclude 3, 6 and 7 modulo eight. A difference
+	// of squares cannot be 2 modulo four, so only 8k+5 and 8k+7 share a key.
+	if n&7 == 7 {
+		return n - 2
+	}
+	return n
 }
