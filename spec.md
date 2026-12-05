@@ -51,6 +51,8 @@ Use one snapshot for queries that contribute to the same answer. With a fresh sn
 
 For watches, finish each `Initial` and compare memberships at a version when all watches were open in the same space. Apply each watch’s changes through that version once its `Batch.Through` reaches it. Keep later rows for later versions.
 
+If a game reports visibility once per tick, take one snapshot after the tick’s last update and before the next tick’s first update. Query each viewer’s final region on that snapshot and compare the resulting IDs with its previous set. A persistent watch can produce the same result by applying its changes through the tick’s final version. Moving an entity and a viewer’s region in separate calls can produce an entry and an exit even when their relative position stays fixed. Detecting contact along the path between two positions requires the game’s motion model.
+
 A rule that accepts entities missing every queried region also needs a way to find those entities. A `Rect` or `Box` spanning `-Limit` to `Limit` on every axis finds every live ID. Even a ball extending beyond a face has its center inside. Watching that shape reports each subsequent insertion and removal while the watch is open.
 
 ## Closure and resources
