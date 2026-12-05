@@ -39,6 +39,28 @@ theorem observed {p : Program Frames.Address Owner Watch Value Op Row} {x : S}
     have tag := (Source.read_older_mark (runs i) safe past (held yes i) i).mpr rfl
     exact ⟨i, (age_eq positive _ _).mpr ⟨tag, (recipient i tag).trans yes⟩⟩
 
+-- A historical version can name only one address. After an initial tag match,
+-- the crossing bit and a second tag sample decide whether its payload is owed.
+theorem single_address {p : Program Frames.Address Owner Watch Value Op Row} {x y z : S}
+    (probe : Source.Run p slots bound x events y) (check : Source.Run p slots bound y more z)
+    (safe : x.core.machine.Safe p.apply) (positive : 0 < v) (past : v < x.core.machine.store.root)
+    (found : (y.core.machine.store.cells i).mark = .committed v)
+    (held : owed = true → z.core.machine.shared.Owes w v)
+    (recipient : (z.core.machine.store.cells i).mark = .committed v → wanted = owed) :
+    i = x.core.machine.store.location v ∧
+      (age (z.core.machine.store.cells i).mark wanted = v ↔ owed = true) := by
+  have after := (executable_trace_refines safe probe.project).1
+  have place := (after.physical.committed i v found).2.symm.trans
+    (executable_past probe.project (Nat.le_of_lt past)).2.1
+  refine ⟨place, ?_⟩
+  rw [age_eq positive]
+  constructor
+  · rintro ⟨tag, yes⟩
+    exact (recipient tag).symm.trans yes
+  · intro due
+    have tag := (Source.read_older_mark (probe.append check) safe past (held due) i).mpr place
+    exact ⟨tag, (recipient tag).trans due⟩
+
 -- A saved address can be dereferenced later in the call while this watch
 -- still owes v, even after it has released other versions from the same scan.
 theorem cached_payload {p : Program Frames.Address Owner Watch Value Op Row} {x y z : S}
@@ -198,6 +220,14 @@ private theorem empty_interval {first head budget cut : Nat} {tags : List Nat} {
     refine ⟨advance, by omega, by omega, by omega, ?_⟩
     intro v lo hi
     simpa using clear v lo hi
+
+-- With one visit, the next owed version cannot affect the distance of a miss.
+theorem single_visit {first head cut : Nat} {tags : List Nat} {owed : Nat → Bool}
+    (past : first ≤ head) (openAt : cut = 0 ∨ first < cut) (miss : owed first = false)
+    (seen : ∀ v, first ≤ v → v < head → (cut = 0 ∨ v < cut) → (v ∈ tags ↔ owed v = true)) :
+    afterMiss first head 1 cut tags = first + 1 := by
+  obtain ⟨advance, fits, _⟩ := empty_interval (budget := 1) past (by decide) openAt miss seen
+  omega
 
 -- The reference loop decodes one quiet version at a time. On an owed frame,
 -- resume supplies the remaining read, including its rows. Quiet visits leave

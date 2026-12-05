@@ -62,7 +62,8 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 		cut = limit
 	}
 	var older history
-	if first < limit && first != cut {
+	single := budget == 1
+	if !single && first < limit && first != cut {
 		older = s.history(sub.slot)
 	}
 	for {
@@ -78,7 +79,13 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 		if budget == 0 || out.Count == len(dst) {
 			return out, iox.ErrMore
 		}
-		f, next := s.lookup(&older, v, head, sub.slot)
+		var f *frame
+		next := v + 1
+		if single && v < limit {
+			f = s.olderFrame(v, sub.slot)
+		} else {
+			f, next = s.lookup(&older, v, head, sub.slot)
+		}
 		if f == nil {
 			// Each version before next costs one visit and produces no row.
 			next = min(next, v+uint64(budget))

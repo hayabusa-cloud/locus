@@ -285,6 +285,24 @@ func (s *Space) history(slot int) (ages history) {
 	return ages
 }
 
+// A historical version can occupy only one address. After finding its tag,
+// validate it again after the crossing bit in case a writer reused the frame.
+func (s *Space) olderFrame(v uint64, slot int) *frame {
+	for i := range s.frames {
+		f := &s.frames[i]
+		if f.state.Load()>>recipientBits != v {
+			continue
+		}
+		crossed := f.crossed(slot)
+		tag := f.state.Load()
+		if tag>>recipientBits == v && wanted(tag, watchRecipient(slot), crossed) {
+			return f
+		}
+		break
+	}
+	return nil
+}
+
 // Return the frame owed at v, or the next version to check.
 func (s *Space) lookup(older *history, v, head uint64, slot int) (*frame, uint64) {
 	next := version(head)

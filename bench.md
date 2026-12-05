@@ -18,6 +18,7 @@ go run ./tools/bench -dimensions 2 -entities 4096 -writers 8 -rate 10000 -n 1000
 | `BenchmarkReplace` | Updating one live entity. |
 | `BenchmarkReplacePopulated` | Updating one of 256 entities when it keeps its position in Morton order or moves from one end to the other. |
 | `BenchmarkObserve` | Updating an entity and reading the resulting change. |
+| `BenchmarkReadQuiet` | Resuming a watch after 4,096 updates outside its region with visit budgets of 1, 32 and 4,096. `ns/op` includes the updates and the reads. `ns/drain` times the reads and their checks from the first call through the last completed version, with one clock measurement per drain. |
 | `BenchmarkRegion` | Moving a region over 256 points in 2D and 3D. The box cases keep all memberships or change 31. The ball cases enclose all points or change 63. Each checks the event count and `Batch.Through` and reports reads per move with a budget of 32 visits. |
 
 The command in `tools/bench` uses the space’s four frames. It reports successful updates, attempts, calls that returned `iox.ErrWouldBlock`, changes read, reserved bytes and throughput. It reports p50, p99 and p99.9 latency in nanoseconds.

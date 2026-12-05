@@ -7,6 +7,7 @@ package locus_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"code.hybscloud.com/iox"
 	"code.hybscloud.com/locus"
@@ -271,6 +272,56 @@ func BenchmarkObserve(b *testing.B) {
 				}
 				a, q = q, a
 			}
+			if err := w.Cancel(); err != nil {
+				b.Fatal(err)
+			}
+		})
+	}
+}
+
+func BenchmarkReadQuiet(b *testing.B) {
+	const versions = 4096
+	for _, budget := range []int{1, 32, versions} {
+		b.Run(fmt.Sprintf("Budget%d", budget), func(b *testing.B) {
+			s := newSpace(b, locus.Config{Dimensions: 2, Entities: 1, Subscriptions: 1, Snapshots: 1, Writers: 1})
+			current, next := point(b, 1, 2), point(b, 2, 2)
+			id, _ := insert(b, s, current)
+			w, err := s.Watch(point(b, 0, 2))
+			if err != nil {
+				b.Fatal(err)
+			}
+			initial(b, w)
+			through := w.Version()
+			var row [1]locus.Change
+			var drain time.Duration
+			b.ReportAllocs()
+			for b.Loop() {
+				var head locus.Version
+				for range versions {
+					head, err = s.Replace(id, next)
+					if err != nil {
+						b.Fatal(err)
+					}
+					current, next = next, current
+				}
+				if head != through+versions {
+					b.Fatalf("published through %d, want %d", head, through+versions)
+				}
+				start := time.Now()
+				for through < head {
+					through += locus.Version(budget)
+					want := iox.ErrMore
+					if through == head {
+						want = iox.ErrWouldBlock
+					}
+					batch, err := w.Read(row[:], budget)
+					if batch != (locus.Batch{Through: through}) || err != want {
+						b.Fatalf("read at %d returned %+v, %v", through, batch, err)
+					}
+				}
+				drain += time.Since(start)
+			}
+			b.ReportMetric(float64(drain.Nanoseconds())/float64(b.N), "ns/drain")
 			if err := w.Cancel(); err != nil {
 				b.Fatal(err)
 			}
