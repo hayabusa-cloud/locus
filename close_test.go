@@ -30,7 +30,7 @@ func TestWatchAfterSeal(t *testing.T) {
 				}
 			}
 			if _, err := s.Watch(q); err != iox.ErrWouldBlock {
-				t.Fatalf("open space with occupied capacity: %v", err)
+				t.Fatalf("Watch with no free slot (capacity %d): got %v, want %v", capacity, err, iox.ErrWouldBlock)
 			}
 			cut, err := s.Close()
 			if err != nil {

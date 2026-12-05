@@ -29,7 +29,7 @@ var (
 type Config struct {
 	Dimensions    int
 	Entities      int
-	Subscriptions int
+	Subscriptions int // Number of subscription slots. Zero disables watches.
 	Snapshots     int
 	Writers       int // Maximum number of concurrent mutation calls.
 }

@@ -21,6 +21,8 @@ go get code.hybscloud.com/locus
 
 ## 操作
 
+`Watch` を使う場合は、`Config.Subscriptions` を 1 以上に設定します。エンティティの更新とスナップショットの検索だけなら、既定値の 0 で十分です。
+
 [購読の例](examples/watch/main.go)では、円周上の点を外側に 1 単位移動します。移動前のスナップショットにも購読開始時の一覧にも、その点が含まれます。`Read` は、点が移動したバージョンの `Exit` を返します。
 
 ```sh

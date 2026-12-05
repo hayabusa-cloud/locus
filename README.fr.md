@@ -21,6 +21,8 @@ Locus nécessite Go 1.27 ou une version ultérieure sous Linux 64 bits. Il utili
 
 ## Opérations
 
+Pour utiliser `Watch`, réservez au moins un emplacement avec `Config.Subscriptions`. Laissez ce champ à zéro si vous avez seulement besoin de mettre à jour des entités et d’interroger des instantanés.
+
 Dans l’[exemple d’abonnement](examples/watch/main.go), un point situé sur le bord d’un disque se déplace d’une unité vers l’extérieur. L’instantané pris avant le déplacement et la liste initiale de l’abonnement contiennent tous deux le point. `Read` renvoie un événement `Exit` à la version du déplacement.
 
 ```sh

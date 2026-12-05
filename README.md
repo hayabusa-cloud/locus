@@ -21,6 +21,8 @@ Requires Go 1.27 or later on 64-bit Linux. Locus uses `iox` to report when to re
 
 ## Operations
 
+Set `Config.Subscriptions` to at least one to use `Watch`. Leave it at zero if you only need entity updates and snapshot queries.
+
 In the [watch example](examples/watch/main.go), a point on a disk’s boundary moves one unit outward. The earlier snapshot and the watch’s initial list both include the point. `Read` returns an `Exit` at the version of the move.
 
 ```sh

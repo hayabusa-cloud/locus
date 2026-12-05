@@ -98,8 +98,14 @@ func changes(t testing.TB, w locus.Subscription) ([]locus.Change, locus.Batch, e
 }
 
 func TestSnapshotLifetime(t *testing.T) {
-	for _, dim := range []int{2, 3} {
-		s := newSpace(t, config(dim))
+	for _, tc := range []struct{ dim, subscriptions int }{
+		{2, 0}, {2, 4},
+		{3, 0}, {3, 4},
+	} {
+		dim := tc.dim
+		c := config(dim)
+		c.Subscriptions = tc.subscriptions
+		s := newSpace(t, c)
 		p := point(t, 0, dim)
 		id, v := insert(t, s, p)
 		snap, err := s.Snapshot()

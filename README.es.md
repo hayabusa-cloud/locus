@@ -21,6 +21,8 @@ Requiere Go 1.27 o posterior en Linux de 64 bits. Locus usa `iox` para indicar c
 
 ## Operaciones
 
+Para usar `Watch`, asigne a `Config.Subscriptions` un valor de al menos 1. Puede dejarlo en cero si solo necesita actualizar entidades y consultar instantáneas.
+
 En el [ejemplo de suscripción](examples/watch/main.go), un punto en el borde de un disco se mueve una unidad hacia fuera. Tanto la instantánea anterior como la lista inicial de la suscripción incluyen el punto. `Read` devuelve un evento `Exit` con la versión del movimiento.
 
 ```sh

@@ -19,8 +19,9 @@ type Subscription struct {
 	token uint64
 }
 
-// Watch starts a subscription at one version. Initial lists the members at that
-// version, and Read returns later changes.
+// Watch starts a subscription at one version. Callers must create the space
+// with at least one subscription slot to use Watch. Initial lists the members
+// at the starting version, and Read returns later changes.
 func (s *Space) Watch(region Shape) (Subscription, error) {
 	if region.Dimensions() != s.config.Dimensions {
 		return Subscription{}, ErrShape

@@ -24,6 +24,8 @@ Keep the snapshot until all lookups and cursor reads using it finish. Copies sha
 
 ## Subscriptions
 
+Set `Config.Subscriptions` to at least one when creating a space that will use `Watch`. A space with zero subscription slots supports entity updates and snapshot queries. While that space is open, calling `Watch` with a valid region returns `iox.ErrWouldBlock` on every attempt. When existing subscriptions occupy the slots, draining a closed subscription or canceling one can free a slot for a retry.
+
 `Watch` records a starting version and begins tracking later changes in the same atomic operation. `Initial` lists the entities intersecting the original region at that version, even if the region or the entities move while the caller reads. Finish `Initial` before calling `Read`. A valid `Watch` on a closed space returns `ErrClosed`, even when all subscription slots are occupied.
 
 After `Initial`, an entity that starts intersecting the region produces exactly one `Enter`. An entity that stops intersecting it produces exactly one `Exit`. Moving the region can change membership for many entities at one version. An entity that continues to intersect produces neither event. The initial list is separate from these events. A batch can contain changes from several versions. Each change keeps its own version, and earlier versions come first. The order within a version is unspecified.

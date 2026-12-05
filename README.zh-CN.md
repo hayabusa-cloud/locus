@@ -21,6 +21,8 @@ go get code.hybscloud.com/locus
 
 ## 操作
 
+要使用 `Watch`，请将 `Config.Subscriptions` 设为正整数。如果只需更新实体和查询快照，保留默认值 0 即可。
+
 在[订阅示例](examples/watch/main.go)中，圆周上的一个点向外移动一个单位。移动前的快照和订阅的初始列表都包含这个点。`Read` 返回一个 `Exit` 事件，版本号对应这次移动。
 
 ```sh
