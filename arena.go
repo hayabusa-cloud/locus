@@ -170,12 +170,12 @@ func (s *Space) retained(base, candidate *frame, v, recipient uint64) bool {
 			return false
 		}
 		i := int(recipient) - 2
-		return s.watches[i].needs(base.watches[i], v)
+		return s.watches[i].needs(base.watches[i].lease, v)
 	}
 	for group := range candidate.crossings {
 		for marked := candidate.crossings[group].changed.Load(); marked != 0; marked &= marked - 1 {
 			i := 64*group + bits.TrailingZeros64(marked)
-			if s.watches[i].needs(base.watches[i], v) {
+			if s.watches[i].needs(base.watches[i].lease, v) {
 				return true
 			}
 		}
@@ -183,15 +183,18 @@ func (s *Space) retained(base, candidate *frame, v, recipient uint64) bool {
 	return false
 }
 
-func (w *watchSlot) needs(r registration, v uint64) bool {
-	if r.lease == 0 || w.lease.Load() != r.lease {
+func (w *watchSlot) needs(lease, v uint64) bool {
+	if lease == 0 {
 		return false
 	}
 	next := w.next.Load()
+	if v < next {
+		return false
+	}
 	closed := w.closed.Load()
-	// A previous lease closed before this lease's first version. A live
-	// owner can advance next to its own cut but never beyond it.
-	return w.lease.Load() == r.lease && v >= next && (closed < next || v < closed)
+	// An earlier lease closed before next. A live owner can reach its own
+	// cut but cannot pass it. A final generation match covers both loads.
+	return (closed < next || v < closed) && w.lease.Load() == lease
 }
 
 type contactSource uint8

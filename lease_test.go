@@ -326,6 +326,45 @@ func TestReadFourRetainedCrossings(t *testing.T) {
 	}
 }
 
+func TestWatchReusesFramesAfterCancel(t *testing.T) {
+	c := config(2)
+	c.Entities, c.Subscriptions = 1, 1
+	s := newSpace(t, c)
+	in, out := point(t, 0, 2), point(t, 1, 2)
+	id, _ := insert(t, s, out)
+	w, err := s.Watch(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial(t, w)
+	for _, shape := range [...]locus.Shape{in, out, in, out} {
+		if _, err := s.Replace(id, shape); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cut, err := w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Replace(id, in); err != iox.ErrWouldBlock {
+		t.Fatalf("four unread crossings: %v", err)
+	}
+	if err := w.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	// The next Watch must publish using a frame from the previous generation.
+	fresh, err := s.Watch(out)
+	if err != nil || fresh.Version() != cut+1 {
+		t.Fatalf("next watch at %d after cut %d: %v", fresh.Version(), cut, err)
+	}
+	if rows := initial(t, fresh); len(rows) != 1 || rows[id] != out {
+		t.Fatalf("new watch initial members: %v", rows)
+	}
+	if err := fresh.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOtherWatchSlotReuse(t *testing.T) {
 	c := config(2)
 	c.Entities, c.Subscriptions, c.Writers = 1, 2, 1

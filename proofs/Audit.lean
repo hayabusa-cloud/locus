@@ -53,7 +53,7 @@ run_cmd do
     `Locus.word_uint64_exact, `Locus.root_word_injective,
     `Locus.commit_safe, `Locus.reuse_safe, `Locus.resident_count_bounded,
     `Locus.scan_transport, `Locus.scan_complete, `Locus.late_announcement_safe,
-    `Locus.history_scan_from_raw, `Locus.frozen_scan_sound, `Locus.stable_lease_samples,
+    `Locus.history_scan_from_raw, `Locus.frozen_scan_sound, `Locus.scanSkips_one_sample, `Locus.stable_lease_samples,
     `Locus.lease_run_safe, `Locus.stale_release_isolated, `Locus.watch_step_projects,
     `Locus.watch_record_extension, `Locus.window_step_shared,
     `Locus.initial_machine_safe, `Locus.machine_step_safe, `Locus.go_refines_machine,

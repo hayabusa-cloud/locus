@@ -63,7 +63,7 @@ Finishing `Initial` releases the subscription’s hold on its starting frame. A 
 
 Once a subscription publishes its close, later entity moves can reuse frames even if the closing caller pauses. The subscription still holds any frames it needs to finish reading earlier changes.
 
-`Settled` checks that the space is closed and samples the snapshot, subscription and writer slots to see whether callers have released them. Before discarding the space, wait for all concurrent calls to return.
+The caller coordinates shutdown. Stop submitting new work and close the space. Drain or cancel subscriptions, and release snapshots after their readers finish. `Settled` checks that the space is closed and that each snapshot, subscription and writer slot was free when sampled. A call can release its slot before it returns. Wait for outstanding calls to return before discarding the space.
 
 Updates and snapshot acquisition are lock-free across the system when storage and writer slots are available and native atomic operations make progress. Individual callers can retry indefinitely. A capacity error does not count as a successful update. A cursor call does a bounded amount of work for its visit budget and configured capacities. These bounds count operations. The Go scheduler and garbage collector can affect elapsed time.
 

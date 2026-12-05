@@ -133,11 +133,25 @@ theorem old_obligation_uses_frozen {frozen current : Registration} {raw : Lease}
   · have low := owed.2.2.2.1
     omega
 
--- The exact skip tests in retained: absent registration, passed close cut,
--- first lease mismatch, changed second lease sample, or advanced lower.
+-- The interval bounds can be read between two states of the raw slot.
 def scanSkips (frozen : Registration) (first middle last : Lease) (v : Nat) : Prop :=
   frozen.lease = 0 ∨ ¬beforeCut frozen.closed v ∨ first.word ≠ frozen.lease ∨
     last.word ≠ first.word ∨ v < max frozen.first middle.lower
+
+-- Publication already bounds the generation at the start of the scan.
+-- Only the last word needs to be read to validate the interval.
+theorem scanSkips_one_sample {frozen : Registration} {first middle last : Lease} {v : Nat}
+    (captured : frozen.lease ≤ first.word)
+    (toBounds : Lease.Run first middle) (toCheck : Lease.Run middle last) :
+    scanSkips frozen first middle last v ↔
+      frozen.lease = 0 ∨ ¬beforeCut frozen.closed v ∨ last.word ≠ frozen.lease ∨
+        v < max frozen.first middle.lower := by
+  by_cases same : first.word = frozen.lease
+  · simp [scanSkips, same]
+  · have lo := (lease_run_monotone toBounds).1
+    have hi := (lease_run_monotone toCheck).1
+    have later : last.word ≠ frozen.lease := by omega
+    simp [scanSkips, same, later]
 
 theorem frozen_scan_sound {frozen current : Registration}
     {first middle last now : Lease}
@@ -151,11 +165,11 @@ theorem frozen_scan_sound {frozen current : Registration}
   have m1 := lease_run_monotone firstRead
   have m2 := lease_run_monotone secondRead
   have m3 := lease_run_monotone later
-  rcases skip with absent | closed | different | changed | advanced
+  rcases (scanSkips_one_sample generation firstRead secondRead).mp skip with
+    absent | closed | different | advanced
   · exact h.1 absent
   · exact closed h.2.2.2.2
   · apply different; omega
-  · apply changed; omega
   · have lower := h.2.2.1
     have lower := h.2.2.2.1
     omega

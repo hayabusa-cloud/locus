@@ -51,9 +51,8 @@ func (s *Space) Watch(region Shape) (Subscription, error) {
 	}
 	w := &s.watches[sub.slot]
 	w.changes = walk{}
-	committed := false
 	defer func() {
-		if !committed {
+		if sub.token == 0 {
 			sub.release()
 		}
 	}()
@@ -79,7 +78,6 @@ func (s *Space) Watch(region Shape) (Subscription, error) {
 		token := v<<16 | uint64(dst)
 		if s.head.CompareAndSwap(base, token) {
 			sub.token = token
-			committed = true
 			return sub, nil
 		}
 		f.state.Store(0)
@@ -245,14 +243,14 @@ func (sub Subscription) Cancel() error {
 	if !sub.valid() {
 		return nil
 	}
-	if _, err := sub.Close(); err != nil {
+	if _, err := sub.mutate(closeOp, Shape{}); err != nil {
 		return err
 	}
 	sub.release()
 	return nil
 }
 
+// The owner has finished using the slot. Another Watch can claim it immediately.
 func (sub Subscription) release() {
-	w := &sub.space.watches[sub.slot]
-	w.lease.CompareAndSwap(sub.lease, sub.lease+3)
+	releaseLease(&sub.space.watches[sub.slot].lease, sub.lease)
 }
