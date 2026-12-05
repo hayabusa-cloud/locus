@@ -33,7 +33,8 @@ var errStateLimit = errors.New("publication exploration state limit")
 
 // Exploration counts the distinct states admitted to the search and the enabled
 // transitions examined.
-// Counterexample gives the steps to the first violation, including its state.
+// Counterexample lists the initial state, each actor and its resulting state,
+// and the invariant that failed.
 type Exploration struct {
 	States, Transitions int
 	Counterexample      []string
@@ -227,7 +228,11 @@ func ExplorePublication(limit int, unsafeFinalize bool) (Exploration, error) {
 				report.Counterexample = append(report.Counterexample, violation)
 				for at := len(queue) - 1; at >= 0; at = queue[at].parent {
 					n := queue[at]
-					report.Counterexample = append(report.Counterexample, fmt.Sprintf("actor=%d root=%+v cells=%+v writers=%+v reader=%+v", n.actor, n.state.root, n.state.cells, n.state.writers, n.state.reader))
+					label := "initial"
+					if n.parent >= 0 {
+						label = fmt.Sprintf("actor=%d", n.actor)
+					}
+					report.Counterexample = append(report.Counterexample, fmt.Sprintf("%s root=%+v cells=%+v writers=%+v reader=%+v", label, n.state.root, n.state.cells, n.state.writers, n.state.reader))
 				}
 				slices.Reverse(report.Counterexample)
 				return report, nil

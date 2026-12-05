@@ -20,10 +20,22 @@ func TestPublicationSchedules(t *testing.T) {
 		}
 		t.Logf("unsafeFinalize=%v states=%d transitions=%d", unsafeFinalize, report.States, report.Transitions)
 		if unsafeFinalize {
-			if len(report.Counterexample) == 0 {
+			trace := report.Counterexample
+			if len(trace) < 3 {
 				t.Fatal("rejected finalization design lost its counterexample")
 			}
-			t.Log(strings.Join(report.Counterexample, "\n"))
+			state, ok := strings.CutPrefix(trace[0], "initial ")
+			if !ok {
+				t.Fatalf("counterexample must start with the initial state: %s", trace[0])
+			}
+			for _, step := range trace[1 : len(trace)-1] {
+				actor, next, ok := strings.Cut(step, " ")
+				if !ok || next == state || !slices.Contains([]string{"actor=0", "actor=1", "actor=2"}, actor) {
+					t.Fatalf("invalid transition from %s to %s", state, step)
+				}
+				state = next
+			}
+			t.Log(strings.Join(trace, "\n"))
 		} else if len(report.Counterexample) != 0 {
 			t.Fatal(strings.Join(report.Counterexample, "\n"))
 		}
