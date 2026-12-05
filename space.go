@@ -61,6 +61,7 @@ type Space struct {
 	identity *identity
 	config   Config
 	head     atomic.Uint64
+	closing  atomic.Uint64 // Proposed closing version and its 16-bit watch slot.
 	frames   [frameCount]frame
 	lanes    []lane
 	views    []viewSlot

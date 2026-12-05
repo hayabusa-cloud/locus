@@ -50,7 +50,6 @@ func (s *Space) Watch(region Shape) (Subscription, error) {
 		return Subscription{}, iox.ErrWouldBlock
 	}
 	w := &s.watches[sub.slot]
-	w.closed.Store(0)
 	w.changes = walk{}
 	committed := false
 	defer func() {
@@ -95,6 +94,13 @@ func (s Subscription) valid() bool {
 	return s.space != nil && s.space.watches[s.slot].lease.Load() == s.lease
 }
 
+func (sub Subscription) cut() uint64 {
+	if v := sub.space.watches[sub.slot].closed.Load(); v > version(sub.token) {
+		return v
+	}
+	return 0
+}
+
 // Initial copies entities that intersected the region when the subscription began.
 // Each call visits at most budget tree nodes. Later updates do not affect these
 // results. Call Initial until it returns nil before calling Read.
@@ -137,8 +143,8 @@ func (sub Subscription) Close() (Version, error) {
 }
 
 func (sub Subscription) mutate(op uint8, region Shape) (Version, error) {
-	s, w := sub.space, &sub.space.watches[sub.slot]
-	if cut := w.closed.Load(); cut != 0 {
+	s := sub.space
+	if cut := sub.cut(); cut != 0 {
 		return closedResult(op, cut)
 	}
 	li, err := s.claimLane()
@@ -152,6 +158,12 @@ func (sub Subscription) mutate(op uint8, region Shape) (Version, error) {
 	var wait spin.Wait
 	for {
 		base := s.protect(&s.lanes[li].hazard)
+		if op == closeOp {
+			// A competing closer may have published this watch's cut.
+			if cut := sub.cut(); cut != 0 {
+				return Version(cut), nil
+			}
+		}
 		if base&sealed != 0 {
 			return closedResult(op, version(base))
 		}
@@ -165,8 +177,7 @@ func (sub Subscription) mutate(op uint8, region Shape) (Version, error) {
 			return 0, ErrExhausted
 		}
 		if op == closeOp {
-			if s.head.CompareAndSwap(base, closeToken(base)) {
-				w.closed.Store(v)
+			if s.publishClose(base, sub.slot) {
 				return Version(v), nil
 			}
 			wait.Once()
@@ -186,6 +197,38 @@ func (sub Subscription) mutate(op uint8, region Shape) (Version, error) {
 		}
 		f.state.Store(0)
 		wait.Once()
+	}
+}
+
+// Any closer may publish the marker for the watch named at this version.
+// The ticket takes effect only if the marker wins the head CAS.
+func (s *Space) publishClose(base uint64, slot int) bool {
+	v := version(base) + 1
+	mine := v<<16 | uint64(slot)
+	ticket := s.closing.Load()
+	if ticket>>16 < v {
+		if !s.closing.CompareAndSwap(ticket, mine) {
+			return false
+		}
+		ticket = mine
+	}
+	if ticket>>16 != v || !s.head.CompareAndSwap(base, closeToken(base)) {
+		return false
+	}
+	s.recordClose(ticket)
+	return ticket == mine
+}
+
+// Called only for a published individual marker. The next publisher protects
+// that marker first. A late helper can never lower a reused slot's cut.
+func (s *Space) recordClose(ticket uint64) {
+	v := ticket >> 16
+	cut := &s.watches[uint16(ticket)].closed
+	for {
+		old := cut.Load()
+		if old >= v || cut.CompareAndSwap(old, v) {
+			return
+		}
 	}
 }
 

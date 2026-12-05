@@ -55,7 +55,7 @@ type watchSlot struct {
 	next    atomic.Uint64 // First version the subscription still needs to read.
 	initial traversal
 	changes walk
-	closed  atomic.Uint64 // Individual closing version, zero while open.
+	closed  atomic.Uint64 // Latest confirmed individual close across all leases of this slot.
 }
 
 const (
@@ -118,6 +118,10 @@ func (s *Space) protect(hazard *atomic.Uint64) uint64 {
 				state := &s.frames[frameIndex(token)].state
 				if tag := state.Load(); tag>>recipientBits == 0 {
 					state.CompareAndSwap(tag, version(token)<<recipientBits|tag)
+				}
+			} else if token&sealed == 0 {
+				if ticket := s.closing.Load(); ticket>>16 == version(token) {
+					s.recordClose(ticket)
 				}
 			}
 			return token
@@ -185,8 +189,9 @@ func (w *watchSlot) needs(r registration, v uint64) bool {
 	}
 	next := w.next.Load()
 	closed := w.closed.Load()
-	// Watch sets next before publishing this lease. It only advances afterward.
-	return w.lease.Load() == r.lease && v >= next && (closed == 0 || v < closed)
+	// A previous lease closed before this lease's first version. A live
+	// owner can advance next to its own cut but never beyond it.
+	return w.lease.Load() == r.lease && v >= next && (closed < next || v < closed)
 }
 
 type contactSource uint8

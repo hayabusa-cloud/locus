@@ -88,6 +88,68 @@ func TestWatchPlane(t *testing.T) {
 	}
 }
 
+func TestWatchPlaneDistances(t *testing.T) {
+	const x = 1 << 28
+	s := newSpace(t, config(3))
+	insert(t, s, point(t, 0, 3))
+	edge, _ := insert(t, s, point(t, x, 3))
+	insert(t, s, makeShape(t, spec.Shape{Dim: 3, A: [3]int32{locus.Limit, locus.Limit, 0}}))
+	sphere := func(radius, height int32) locus.Shape {
+		return makeShape(t, spec.Shape{Dim: 3, A: [3]int32{0, 0, height}, Radius: radius})
+	}
+	// The squared reaches are 11 and 12, 23 and 24, and 3*x²-3 and 3*x².
+	quiet := [][2]locus.Shape{
+		{sphere(6, 5), sphere(4, 2)},
+		{sphere(12, 11), sphere(7, 5)},
+		{sphere(locus.Limit, x-2), sphere(7<<26, 1<<26)},
+	}
+	w, err := s.Watch(quiet[0][0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial(t, w)
+	var row [1]locus.Change
+	for _, pair := range quiet {
+		a, b := pair[0], pair[1]
+		v, err := w.Region(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, batch, err := changes(t, w); batch.Through != v || err != iox.ErrWouldBlock {
+			t.Fatal(batch, err)
+		}
+		for i := 1; i <= 8; i++ {
+			move, err := w.Region(b)
+			if err != nil || move != v+locus.Version(i) {
+				t.Fatalf("paused move %d after version %d: %d, %v", i, v, move, err)
+			}
+			a, b = b, a
+		}
+		if batch, err := w.Read(row[:], 8); batch != (locus.Batch{Through: v + 8}) || err != iox.ErrWouldBlock {
+			t.Fatal(batch, err)
+		}
+	}
+	// The reaches x²-3 and x² have the same low 57 bits as the last pair.
+	// This move includes the boundary point at x.
+	if _, err := w.Region(sphere(345172913, 216994806)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := changes(t, w); err != iox.ErrWouldBlock {
+		t.Fatal(err)
+	}
+	v, err := w.Region(sphere(x, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, batch, err := changes(t, w)
+	if !slices.Equal(got, []locus.Change{{ID: edge, Kind: locus.Enter, Version: v}}) || batch.Through != v || err != iox.ErrWouldBlock {
+		t.Fatal(got, batch, err)
+	}
+	if err := w.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWatchPlaneAtLimit(t *testing.T) {
 	s := newSpace(t, config(3))
 	edge, _ := insert(t, s, point(t, locus.Limit, 3))

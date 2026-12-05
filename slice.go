@@ -78,20 +78,21 @@ func (b *bounds) sameDisk(before, after *Shape, axis int) bool {
 	center := before.a
 	center[axis] = after.a[axis]
 	height := b.lo[axis]
-	return center == after.a && before.diskKey(axis, height) == after.diskKey(axis, height)
+	return center == after.a && before.diskLevel(axis, height) == after.diskLevel(axis, height)
 }
 
-func (s *Shape) diskKey(axis int, height int32) int64 {
+func (s *Shape) diskLevel(axis int, height int32) int64 {
 	r := int64(s.r)
 	h := int64(s.a[axis]) - int64(height)
 	n := r*r - h*h
 	if n < 0 {
 		return -1
 	}
-	// Squared grid distances exclude 3, 6 and 7 modulo eight. A difference
-	// of squares cannot be 2 modulo four, so only 8k+5 and 8k+7 share a key.
-	if n&7 == 7 {
-		return n - 2
+	// A nonzero sum of two squares has odd part 1 modulo 4. If n fails
+	// that test, the preceding allowed level is 1 modulo 4 or 2 modulo 8.
+	odd := uint64(n) >> bits.TrailingZeros64(uint64(n))
+	if odd&2 == 0 {
+		return n
 	}
-	return n
+	return max(n-((n-1)&3), n-((n-2)&7))
 }

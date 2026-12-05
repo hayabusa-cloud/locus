@@ -94,7 +94,7 @@ private theorem subtree_factor (depth : Nat) (p : Path) :
     rw [Path.address,Nat.pow_succ,←Nat.mul_assoc,←factor]
     omega
 
-private theorem shifted_odd_part (x : BitVec 64) {q k : Nat}
+theorem shifted_odd_part (x : BitVec 64) {q k : Nat}
     (value : x.toNat = q*2^k) (odd : q%2 = 1) : (x >>> x.ctz.toNat).toNat = q := by
   have pos : 0 < x.toNat := value ▸ Nat.mul_pos (by omega) (Nat.two_pow_pos k)
   have nz : x ≠ 0 := by intro h; simp [h] at pos

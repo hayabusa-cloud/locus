@@ -224,6 +224,64 @@ func TestSealedMutations(t *testing.T) {
 	}
 }
 
+func TestConcurrentSubscriptionCloses(t *testing.T) {
+	const owners = 8
+	for _, dim := range []int{2, 3} {
+		c := config(dim)
+		c.Entities, c.Writers, c.Subscriptions = 1, owners, owners
+		s := newSpace(t, c)
+		inside, outside := point(t, 0, dim), point(t, 1, dim)
+		id, _ := insert(t, s, outside)
+		for range 2 {
+			var subs [owners]locus.Subscription
+			for i := range subs {
+				w, err := s.Watch(inside)
+				if err != nil {
+					t.Fatal(err)
+				}
+				initial(t, w)
+				subs[i] = w
+			}
+			entry, err := s.Replace(id, inside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cuts [owners]locus.Version
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for i, w := range subs {
+				wg.Go(func() {
+					<-start
+					cut, err := w.Close()
+					if err != nil {
+						t.Error(err)
+					}
+					cuts[i] = cut
+				})
+			}
+			close(start)
+			wg.Wait()
+			if _, err := s.Replace(id, outside); err != nil {
+				t.Fatal(err)
+			}
+			for i, w := range subs {
+				want := locus.Change{ID: id, Version: entry, Kind: locus.Enter}
+				rows, batch, err := changes(t, w)
+				if err != nil || !slices.Equal(rows, []locus.Change{want}) ||
+					batch.Closed != cuts[i] || batch.Through+1 != cuts[i] {
+					t.Fatal(i, rows, batch, cuts[i], err)
+				}
+			}
+			slices.Sort(cuts[:])
+			for i, cut := range cuts {
+				if cut != entry+1+locus.Version(i) {
+					t.Fatalf("cuts %v after version %d", cuts, entry)
+				}
+			}
+		}
+	}
+}
+
 func TestConcurrentSealCut(t *testing.T) {
 	for trial := range 100 {
 		dim := 2 + trial%2

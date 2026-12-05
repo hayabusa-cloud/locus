@@ -4,11 +4,13 @@ import Locus.Authority
 import Locus.Capacity
 import Locus.Census
 import Locus.Clip
+import Locus.Closing
 import Locus.Contact
 import Locus.Crossing
 import Locus.Cursor
 import Locus.Delivery
 import Locus.Demand
+import Locus.Disk
 import Locus.Enclosure
 import Locus.Endpoints
 import Locus.Equality

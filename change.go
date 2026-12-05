@@ -57,7 +57,7 @@ func (sub Subscription) Read(dst []Change, budget int) (Batch, error) {
 	}
 	head := s.head.Load()
 	limit := version(head)
-	cut := w.closed.Load()
+	cut := sub.cut()
 	if cut == 0 && head&sealed != 0 {
 		cut = limit
 	}
