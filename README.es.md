@@ -33,6 +33,7 @@ GOWORK=off go run code.hybscloud.com/locus/examples/watch
 |-----|-----------------|
 | `New`, `Config`, `Bytes` | Crear un espacio y consultar su capacidad y la memoria reservada |
 | `Point`, `Point3`, `Circle`, `Sphere`, `Rect`, `Box` | Construir una figura |
+| `Shape.Bounds` | Obtener las coordenadas mínima y máxima de cada eje |
 | `Insert`, `Replace`, `Remove` | Añadir, modificar o eliminar una entidad |
 | `Snapshot`, `Lookup`, `Query`, `Next`, `Release` | Consultar una versión del espacio |
 | `Watch`, `Initial`, `Region`, `Read` | Enumerar los miembros iniciales, mover la región y leer los cambios |

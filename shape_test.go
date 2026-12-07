@@ -64,6 +64,33 @@ func TestGeometryOracle(t *testing.T) {
 	}
 }
 
+func TestShapeBounds(t *testing.T) {
+	check := func(shape locus.Shape, wantLo, wantHi [3]int32) {
+		t.Helper()
+		if lo, hi := shape.Bounds(); lo != wantLo || hi != wantHi {
+			t.Errorf("Bounds() = (%v, %v), want (%v, %v)", lo, hi, wantLo, wantHi)
+		}
+	}
+
+	check(locus.Shape{}, [3]int32{}, [3]int32{})
+	point, _ := locus.Point(-4, 7)
+	check(point, [3]int32{-4, 7}, [3]int32{-4, 7})
+	point3, _ := locus.Point3(2, -5, 8)
+	check(point3, [3]int32{2, -5, 8}, [3]int32{2, -5, 8})
+	rect, _ := locus.Rect(-9, 3, 4, 11)
+	check(rect, [3]int32{-9, 3}, [3]int32{4, 11})
+	box, _ := locus.Box(-5, 4, -2, 1, 4, 7)
+	check(box, [3]int32{-5, 4, -2}, [3]int32{1, 4, 7})
+
+	disk, _ := locus.Circle(10, 20, 3)
+	check(disk, [3]int32{7, 17}, [3]int32{13, 23})
+	const limit = locus.Limit
+	edge, _ := locus.Circle(limit, -limit, limit)
+	check(edge, [3]int32{0, -2 * limit}, [3]int32{2 * limit, 0})
+	ball, _ := locus.Sphere(-limit, 7, limit, limit)
+	check(ball, [3]int32{-2 * limit, 7 - limit, 0}, [3]int32{0, 7 + limit, 2 * limit})
+}
+
 func TestShapeEquality(t *testing.T) {
 	for _, dim := range []int{2, 3} {
 		var points [][3]int32

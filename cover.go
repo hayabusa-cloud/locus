@@ -9,17 +9,6 @@ type bounds struct {
 	valid  bool
 }
 
-func (s Shape) bounds() bounds {
-	b := bounds{lo: s.a, hi: s.b, valid: true}
-	if s.r > 0 {
-		for i := range int(s.dim) {
-			b.lo[i] = s.a[i] - s.r
-			b.hi[i] = s.a[i] + s.r
-		}
-	}
-	return b
-}
-
 func union(a, b bounds) bounds {
 	if !a.valid {
 		return b

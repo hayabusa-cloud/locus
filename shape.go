@@ -6,7 +6,7 @@ package locus
 
 import "errors"
 
-// Limit is the maximum absolute coordinate and maximum radius, in space units.
+// Limit is the maximum absolute coordinate or radius accepted by the shape constructors.
 const Limit int32 = 1<<29 - 1
 
 // ErrShape indicates invalid coordinates, radius, endpoints, or dimension.
@@ -66,6 +66,20 @@ func checkedShape(s Shape) (Shape, error) {
 
 // Dimensions returns two or three. It returns zero for a zero-value Shape.
 func (s Shape) Dimensions() int { return int(s.dim) }
+
+// Bounds returns the inclusive minimum and maximum coordinates of s in x, y, z order.
+// Both z coordinates are zero in 2D. A disk or ball can extend past [Limit] in
+// either direction. The zero-value Shape returns two zero arrays.
+func (s Shape) Bounds() (lo, hi [3]int32) {
+	if s.r == 0 {
+		return s.a, s.b
+	}
+	for axis := range int(s.dim) {
+		lo[axis] = s.a[axis] - s.r
+		hi[axis] = s.a[axis] + s.r
+	}
+	return lo, hi
+}
 
 // Intersects reports whether the shapes share any point, including on their
 // boundaries. It returns false for a zero shape or shapes of different dimensions.
