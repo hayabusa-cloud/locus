@@ -14,7 +14,7 @@ private theorem square_four (x : Int) : x*x % 4 = x%2 := by
 
 -- Multiplication by two sends (x,y) to (x+y,x-y). For an even norm the inverse
 -- divides both coordinates by two after this change of variables.
-private theorem halve {k : Nat} {n : Int} (h : AtPrecision (k+1) (2*n)) : AtPrecision k n := by
+theorem halve {k : Nat} {n : Int} (h : AtPrecision (k+1) (2*n)) : AtPrecision k n := by
   obtain ⟨x,y,z,eq⟩ := h
   rw [Int.pow_succ] at eq
   have even : (x*x+y*y)%2 = 0 := by
@@ -58,7 +58,7 @@ private theorem lift_square (t : Int) (unit : t%8 = 1) (k : Nat) :
       refine ⟨x+4*a,(c+x)/2+a,by omega,?_⟩
       grind
 
-private theorem odd_residue {n : Int} (odd : n%2 = 1) (h : AtPrecision 2 n) : n%4 = 1 := by
+theorem odd_residue {n : Int} (odd : n%2 = 1) (h : AtPrecision 2 n) : n%4 = 1 := by
   obtain ⟨x,y,z,eq⟩ := h
   have sx := square_four x
   have sy := square_four y
@@ -83,7 +83,7 @@ decreasing_by omega
 
 abbrev Allowed (n : Nat) : Prop := oddPart n % 4 < 2
 
-private theorem zero_allowed : Allowed 0 := by
+theorem zero_allowed : Allowed 0 := by
   unfold Allowed
   rw [oddPart]
   decide
@@ -91,7 +91,7 @@ private theorem zero_allowed : Allowed 0 := by
 private theorem odd_part (n : Nat) (odd : n%2 = 1) : oddPart n = n := by
   rw [oddPart,ite_eq_left (Or.inr odd)]
 
-private theorem even_part (n : Nat) (nz : n ≠ 0) (even : n%2 = 0) :
+theorem even_part (n : Nat) (nz : n ≠ 0) (even : n%2 = 0) :
     oddPart n = oddPart (n/2) := by
   rw [oddPart,ite_eq_right (by omega)]
 
@@ -123,7 +123,7 @@ private theorem factor_odd {n : Nat} (nz : n ≠ 0) :
     rw [even_part n nz even]
     exact ⟨k+1,by rw [Nat.pow_succ,← Nat.mul_assoc,← eq]; omega,part⟩
 
-private theorem residue_one {n : Nat} (h : n%4 = 1) : Allowed n := by
+theorem residue_one {n : Nat} (h : n%4 = 1) : Allowed n := by
   unfold Allowed
   rw [odd_part n (by omega)]
   omega
@@ -142,40 +142,6 @@ private theorem residue_six {n : Nat} (h : n%8 = 6) : ¬Allowed n := by
   unfold Allowed
   rw [even_part n (by omega) (by omega),odd_part (n/2) (by omega)]
   omega
-
-private theorem reduce_precision {n : Int} {a b : Nat} (within : a ≤ b)
-    (solution : AtPrecision b n) : AtPrecision a n := by
-  obtain ⟨x,y,z,eq⟩ := solution
-  have width : b = a + (b-a) := by omega
-  rw [width,Int.pow_add] at eq
-  exact ⟨x,y,2^(b-a)*z,by grind⟩
-
--- Once the width can encode n, the finite congruence already decides every
--- binary precision. Zero and one also satisfy this at their smallest widths.
-theorem enough_bits {n k : Nat} (fits : n < 2^k) : AtPrecision k n ↔ Representable n := by
-  refine ⟨fun solution => (representable_iff _).mpr ?_,fun all => all k⟩
-  induction k generalizing n with
-  | zero =>
-    have : n = 0 := by simpa using fits
-    exact this ▸ zero_allowed
-  | succ k ih =>
-    by_cases nz : n = 0
-    · exact nz ▸ zero_allowed
-    by_cases odd : n%2 = 1
-    · apply residue_one
-      by_cases width : 2 ≤ k+1
-      · have h := odd_residue (n := (n:Int)) (by omega) (reduce_precision width solution)
-        omega
-      · have zero : k = 0 := by omega
-        subst k
-        omega
-    · have even : n%2 = 0 := by omega
-      have cast : (n : Int) = 2*((n/2 : Nat) : Int) := by omega
-      rw [cast] at solution
-      have half : n/2 < 2^k := by rw [Nat.pow_succ] at fits; omega
-      unfold Allowed
-      rw [even_part n nz even]
-      exact ih half (halve solution)
 
 -- Once n fails, the previous possible level belongs to one of these two residue classes.
 def floorLevel (n : Nat) : Nat :=
@@ -209,7 +175,7 @@ theorem level_greatest (n : Nat) : Allowed (floorLevel n) ∧ floorLevel n ≤ n
 
 def level (n : Int) : Int := if n < 0 then -1 else (floorLevel n.toNat : Int)
 
-private theorem level_exact {k : Nat} (ok : Allowed k) (n : Int) :
+theorem level_exact {k : Nat} (ok : Allowed k) (n : Int) :
     (k : Int) ≤ level n ↔ (k : Int) ≤ n := by
   unfold level
   split
@@ -223,47 +189,6 @@ theorem threshold (x y : Nat) (n : Int) :
   apply (representable_iff _).mp
   intro k
   exact ⟨x,y,0,by simp [square]⟩
-
--- Equality of levels is necessary and sufficient for agreement at every distance
--- representable modulo every power of two.
-theorem levels_eq (a b : Int) : level a = level b ↔
-    ∀ k : Nat, Representable k → ((k : Int) ≤ a ↔ (k : Int) ≤ b) := by
-  constructor
-  · intro same k possible
-    have ok := (representable_iff k).mp possible
-    rw [← level_exact ok a,← level_exact ok b,same]
-  · intro observe
-    by_cases an : a < 0
-    · by_cases bn : b < 0
-      · simp [level,an,bn]
-      · have := (observe 0 ((representable_iff 0).mpr zero_allowed)).mpr (by omega)
-        omega
-    by_cases bn : b < 0
-    · have := (observe 0 ((representable_iff 0).mpr zero_allowed)).mp (by omega)
-      omega
-    obtain ⟨oka,la,ga⟩ := level_greatest a.toNat
-    obtain ⟨okb,lb,gb⟩ := level_greatest b.toNat
-    have ha := (observe _ ((representable_iff _).mpr oka)).mp (by omega)
-    have hb := (observe _ ((representable_iff _).mpr okb)).mpr (by omega)
-    have p := ga _ okb (by omega)
-    have q := gb _ oka (by omega)
-    simp [level,an,bn]; omega
-
--- A single modulus suffices for the whole interval once it contains both reaches.
-theorem cut_at_precision {a b k : Nat} (fits : max a b < 2^k) : level a = level b ↔
-    ∀ d : Nat, AtPrecision k d → (d ≤ a ↔ d ≤ b) := by
-  constructor
-  · intro equal d solution
-    by_cases bounded : d ≤ max a b
-    · have possible := (enough_bits (Nat.lt_of_le_of_lt bounded fits)).mp solution
-      have answers := (levels_eq _ _).mp equal d possible
-      omega
-    · omega
-  · intro observe
-    apply (levels_eq _ _).mpr
-    intro d possible
-    have answers := observe d (possible k)
-    omega
 
 private theorem second_bit (n : Nat) : n &&& 2 = 0 ↔ n%4 < 2 := by
   have bound : n &&& 2 ≤ 2 := Nat.and_le_right
@@ -334,61 +259,5 @@ theorem word_level (w : BitVec 64) : wordLevel w = level w.toInt := by
   have sign := BitVec.toInt_eq_toNat_cond w
   have within := w.isLt
   split at sign <;> simp_all <;> omega
-
--- Twenty-one survives every binary congruence. Modulo nine the squares are
--- 0, 1, 4 and 7, and no pair sums to three.
-theorem grid_limit : Representable 21 ∧ level 20 ≠ level 21 ∧
-    ∀ x y : Nat, square x + square y ≤ 20 ↔ square x + square y ≤ 21 := by
-  have possible : Representable 21 := (representable_iff 21).mpr (residue_one (by decide))
-  refine ⟨possible,fun e => ?_,fun x y => ?_⟩
-  · have := ((levels_eq 20 21).mp e 21 possible).mpr (by decide)
-    omega
-  · have table : ∀ i j : Fin 9, (square i.val + square j.val)%9 ≠ 3 := by decide
-    have h := table ⟨x%9,Nat.mod_lt _ (by decide)⟩ ⟨y%9,Nat.mod_lt _ (by decide)⟩
-    have sq (z : Nat) : square (z%9)%9 = square z %9 := (Nat.mul_mod z z 9).symm
-    change (square (x%9) + square (y%9))%9 ≠ 3 at h
-    rw [Nat.add_mod,sq,sq,← Nat.add_mod] at h
-    omega
-
--- Nonnegative reaches of spheres centered above the plane at zero.
-def Native (n : Nat) : Prop :=
-  ∃ r h : Nat, 0 < r ∧ r ≤ limit ∧ h ≤ limit ∧ n + square h = square r
-
-private theorem native_bound {n : Nat} (realized : Native n) : n < 2^58 := by
-  obtain ⟨r,h,_,rad,_,eq⟩ := realized
-  have := square_mono rad
-  have : square limit < 2^58 := by decide
-  omega
-
--- Both moves widen the squared reach by exactly three. Even a decision given
--- their exact difference needs 58 low bits in the worst case.
-theorem native_precision (k : Nat) :
-    (∃ answer : Nat → Nat → Nat → Bool, ∀ a b, Native a → Native b → a ≤ b →
-        (answer (a%2^k) (b%2^k) (b-a) = true ↔ level a = level b)) ↔ 58 ≤ k := by
-  constructor
-  · rintro ⟨answer,agree⟩
-    apply Classical.byContradiction
-    intro small
-    have width : k ≤ 57 := by omega
-    let m : Nat := 2^56
-    have a : Native (m-3) := ⟨345172913,216994806,by decide,by decide,by decide,by decide⟩
-    have b : Native m := ⟨2^28,0,by decide,by decide,by decide,by decide⟩
-    have c : Native (3*m-3) := ⟨limit,2^28-2,by decide,by decide,by decide,by decide⟩
-    have d : Native (3*m) := ⟨7*2^26,2^26,by decide,by decide,by decide,by decide⟩
-    have crossed := agree _ _ a b (by decide)
-    have quiet := agree _ _ c d (by decide)
-    have congruent (x y : Nat) (eq : x%2^57 = y%2^57) : x%2^k = y%2^k := by
-      have divides : 2^k ∣ (2:Nat)^57 := Nat.pow_dvd_pow _ width
-      rw [← Nat.mod_mod_of_dvd x divides,← Nat.mod_mod_of_dvd y divides,eq]
-    rw [congruent (m-3) (3*m-3) (by decide),congruent m (3*m) (by decide),
-      show m-(m-3) = 3*m-(3*m-3) by decide] at crossed
-    have included : level (3*m-3 : Nat) = level (3*m : Nat) := by decide +kernel
-    have excluded : level (m-3 : Nat) ≠ level (m : Nat) := by decide +kernel
-    exact excluded (crossed.mp (quiet.mpr included))
-  · intro enough
-    refine ⟨fun a b _ => decide (level a = level b),fun a b ha hb _ => ?_⟩
-    have bound := Nat.pow_le_pow_right (by decide : 0 < 2) enough
-    rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (native_bound ha) bound),
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (native_bound hb) bound),decide_eq_true_eq]
 
 end Locus.Disk

@@ -29,44 +29,6 @@ theorem foreign_visit [DecidableEq E] [DecidableEq W] (g : Geometry S) (height :
     spatialVisits g height hit w f op = [none] := by
   cases op <;> cases spatial <;> simp_all [accepts,spatialVisits]
 
--- With one entity at p and each watching region at q, moving the entity to q
--- enters every region. Moving one region to p enters only that region.
-private def scene (p q : S) : Indexed Unit W S :=
-  ⟨⟨fun _ => some p, fun _ => q⟩,[()]⟩
-
-private def move (p q : S) : Audience W → SpatialOp Unit W S
-  | .all => .entity () (some q)
-  | .one w => .region w p
-
-theorem move_witness [DecidableEq W] (g : Geometry S) (hit : S → S → Bool) (p q : S)
-    (initially : hit p q = false) (here : hit p p = true) (there : hit q q = true)
-    (a : Audience W) (w : W) :
-    spatialVisits g 0 hit w (scene p q) (move p q a) =
-      [if a.accepts w then some ⟨(),true⟩ else none] := by
-  have leaf : ((scene p q : Indexed Unit W S).tree 0) = .leaf ((),p) := rfl
-  cases a with
-  | all =>
-    simp [move,accepts,spatialVisits,transition,scene,Spatial.member,spatialApply,set,initially,there]
-  | one who =>
-    by_cases same : who = w
-    · subst who
-      simp only [move,spatialVisits,accepts,decide_true,ite_true,leaf,Tree.visits]
-      simp [transition,scene,initially,here]
-    · simp [move,accepts,spatialVisits,same]
-
-/-- Two legal points realize every recipient pattern in each native dimension. -/
-theorem native_moves [DecidableEq W] (dim : d = 2 ∨ d = 3) (a : Audience W) :
-    ∃ (f : Indexed Unit W (ClosedShape d)) (op : SpatialOp Unit W (ClosedShape d)),
-      material op = some a ∧ ∀ w,
-        spatialVisits (ClosedShape.geometry d) 0 ClosedShape.intersects w f op =
-          [if a.accepts w then some ⟨(),true⟩ else none] := by
-  let p : ClosedShape d := .ball (fun _ => 1) 0
-  let q : ClosedShape d := .ball (fun _ => 0) 0
-  refine ⟨scene p q,move p q a,by cases a <;> rfl,?_⟩
-  intro w
-  apply move_witness
-  all_goals rcases dim with rfl | rfl <;> decide
-
 -- Apply the existing four-cell representation theorem to each watch's history.
 def project (recipients : Nat → W → Bool) (w : W)
     (entry : Option (Nat × α)) : Option (Nat × α) :=
@@ -156,42 +118,6 @@ theorem word_bits (v : BitVec 47) (r : BitVec 17) :
     omega
   · rw [BitVec.toNat_and,raw,mask,Nat.and_two_pow_sub_one_eq_mod,rfit]
     omega
-
-private theorem another (two : 2 ≤ n) (w : Fin n) : ∃ x : Fin n, x ≠ w := by
-  by_cases zero : w.val = 0
-  · exact ⟨⟨1,by omega⟩,fun eq => by have h := congrArg Fin.val eq; simp [zero] at h⟩
-  · exact ⟨⟨0,by omega⟩,fun eq => zero (congrArg Fin.val eq).symm⟩
-
-theorem distinguished (two : 2 ≤ n) {a b : Audience (Fin n)}
-    (same : ∀ w, a.accepts w = b.accepts w) : a = b := by
-  cases a with
-  | all =>
-    cases b with
-    | all => rfl
-    | one w =>
-      obtain ⟨x,diff⟩ := another two w
-      simpa [accepts,Ne.symm diff] using same x
-  | one w =>
-    cases b with
-    | all =>
-      obtain ⟨x,diff⟩ := another two w
-      simpa [accepts,Ne.symm diff] using same x
-    | one x => have eq : x = w := by simpa [accepts] using (same w).symm
-               rw [eq]
-
-theorem label_bound (two : 2 ≤ n) (encode : Audience (Fin n) → Fin m)
-    (decode : Fin m → Fin n → Bool) (correct : ∀ a w, decode (encode a) w = a.accepts w) :
-    n + 1 ≤ m := by
-  let choices : List (Audience (Fin n)) := .all :: (List.finRange n).map .one
-  have nodup : choices.Nodup := by
-    apply List.nodup_cons.mpr
-    refine ⟨by simp, List.pairwise_map.mpr ((List.nodup_finRange n).imp ?_)⟩
-    intro x y ne eq
-    exact ne (Audience.one.inj eq)
-  have codes : (choices.map encode).Nodup := List.pairwise_map.mpr (nodup.imp (fun ne eq =>
-    ne (distinguished two (fun w => (correct _ w).symm.trans ((congrArg (fun k => decode k w) eq).trans (correct _ w))))))
-  have size := codes.length_le_of_subset (l₂ := List.finRange m) (fun x _ => List.mem_finRange x)
-  simpa [choices] using size
 
 -- Follow one address after a material head is sampled. Its old version never
 -- returns after reuse. A later writer may nevertheless install a reservation

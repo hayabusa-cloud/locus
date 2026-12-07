@@ -1,5 +1,4 @@
-import Locus
-import Lean
+import Audit
 
 open Lean Elab Command in
 run_cmd do
@@ -19,8 +18,8 @@ run_cmd do
       let ["", decl, ""] := entry.trimAscii.toString.splitOn "`"
         | throwError "Invalid theorem name in {code}: {entry}"
       let name := `Locus ++ decl.toName
-      unless (env.find? name).any (·.isTheorem) do
-        throwError "{code} cites {name}, which is not a theorem in Locus"
+      unless (Audit.declaration? env name).any (·.isTheorem) do
+        throwError "{code} cites {name}, which must be a theorem from a Locus module"
       checked := checked + 1
   unless next == 16 do
     throwError "Expected claims P01 through P15"
