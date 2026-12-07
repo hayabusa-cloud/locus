@@ -33,6 +33,7 @@ GOWORK=off go run code.hybscloud.com/locus/examples/watch
 |------|------|
 | `New`, `Config`, `Bytes` | 创建空间，查看容量和预留内存 |
 | `Point`, `Point3`, `Circle`, `Sphere`, `Rect`, `Box` | 构造形状 |
+| `Shape.Bounds` | 获取每个轴上的最小和最大坐标值 |
 | `Insert`, `Replace`, `Remove` | 添加、更新或删除一个实体 |
 | `Snapshot`, `Lookup`, `Query`, `Next`, `Release` | 查询指定版本的空间 |
 | `Watch`, `Initial`, `Region`, `Read` | 列出初始成员、移动区域、读取变化 |
