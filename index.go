@@ -82,9 +82,9 @@ func (s *Space) updateTree(f, old *frame, slot uint32) {
 			to-- // Removing the old entry shifts the destination one place left.
 		}
 	}
-	var cover bounds
+	cover := bounds{valid: after.live}
 	if after.live {
-		cover = after.shape.bounds()
+		cover.lo, cover.hi = after.shape.Bounds()
 	}
 	moveRank(f.order, from, to, slot)
 	moveRank(f.tree[s.leaves:], from, to, cover)

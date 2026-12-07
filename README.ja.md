@@ -33,6 +33,7 @@ GOWORK=off go run code.hybscloud.com/locus/examples/watch
 |-----|------|
 | `New`, `Config`, `Bytes` | 空間を作成し、容量と確保済みメモリを確認する |
 | `Point`, `Point3`, `Circle`, `Sphere`, `Rect`, `Box` | 図形を作る |
+| `Shape.Bounds` | 各軸の座標の最小値と最大値を取得する |
 | `Insert`, `Replace`, `Remove` | エンティティを追加、更新、削除する |
 | `Snapshot`, `Lookup`, `Query`, `Next`, `Release` | 特定のバージョンの空間を調べる |
 | `Watch`, `Initial`, `Region`, `Read` | 開始時のメンバーを列挙し、領域を移動して変化を読む |
