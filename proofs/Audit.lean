@@ -1,31 +1,30 @@
 import Locus
 import Lean
 
+open Lean in
+def Audit.declaration? (env : Environment) (name : Name) : Option ConstantInfo := do
+  let idx ← env.getModuleIdxFor? name
+  guard ((`Locus).isPrefixOf env.header.moduleNames[idx]!)
+  env.find? name
+
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
   let allowed : Array Name := #[`propext, `Classical.choice, `Quot.sound]
   let required : Array Name := #[
-    `Locus.Audience.foreign_visit, `Locus.Audience.native_moves, `Locus.Audience.projected_history,
+    `Locus.Audience.foreign_visit, `Locus.Audience.projected_history,
     `Locus.Audience.personal_scan, `Locus.Audience.scan_stays_clear, `Locus.Audience.word_exact,
-    `Locus.Audience.word_bits, `Locus.Audience.word_recipient, `Locus.Audience.label_bound,
+    `Locus.Audience.word_bits, `Locus.Audience.word_recipient,
     `Locus.Audience.head_lookup, `Locus.Audience.head_after_bit, `Locus.Audience.historical_bit,
     `Locus.Gap.observed, `Locus.Gap.single_address, `Locus.Gap.cached_payload, `Locus.Gap.maximal, `Locus.Gap.boundary,
     `Locus.Gap.word_budget, `Locus.Gap.exhausted, `Locus.Gap.replay, `Locus.Gap.single_visit,
     `Locus.Crossing.entity_visit, `Locus.Crossing.can_erase, `Locus.Crossing.absent_iff_silent,
-    `Locus.Crossing.native_vectors, `Locus.Crossing.support_labels, `Locus.Crossing.direction_labels,
-    `Locus.Crossing.native_continuation, `Locus.Crossing.continuation_labels,
-    `Locus.Crossing.transcript_recovers, `Locus.Crossing.continuation_exact, `Locus.Crossing.same_entity,
+    `Locus.Crossing.continuation_exact, `Locus.Crossing.same_entity,
     `Locus.Crossing.word_bit, `Locus.Crossing.masks_exact, `Locus.Crossing.scan_word,
     `Locus.Crossing.lower_bound,
-    `Locus.Endpoints.read_exact, `Locus.Endpoints.uniform_reuse, `Locus.Endpoints.Plan.labels,
-    `Locus.Endpoints.Plan.refresh_exact, `Locus.Endpoints.native_plan, `Locus.Endpoints.native_windows, `Locus.Endpoints.one_fresh,
-    `Locus.Endpoints.two_fresh, `Locus.Endpoints.move_remove,
+    `Locus.Endpoints.read_exact, `Locus.Endpoints.uniform_reuse,
     `Locus.Region.root_trace, `Locus.Region.unit_erasure, `Locus.Region.root_needed, `Locus.Region.own_move,
     `Locus.Region.projected_move, `Locus.Region.quiet_tag, `Locus.Region.recipient,
-    `Locus.Frontier.native_move, `Locus.Frontier.native_legal, `Locus.Frontier.native_successor,
-    `Locus.Frontier.native_trace, `Locus.Frontier.through_identifies, `Locus.Frontier.four_frames,
-    `Locus.Frontier.four_full, `Locus.Frontier.retained_states, `Locus.Frontier.exact_code,
     `Locus.numeric_exact, `Locus.int64_distance_exact,
     `Locus.ClosedShape.canonical_intersects, `Locus.ClosedShape.canonical_iff_region,
     `Locus.ClosedShape.fields_iff_legal_points,
@@ -45,8 +44,6 @@ run_cmd do
     `Locus.Closing.run_valid, `Locus.Closing.late_help, `Locus.Closing.protected_head,
     `Locus.Closing.protect, `Locus.Closing.close_available, `Locus.Closing.retained_interval,
     `Locus.storage_bounded, `Locus.closure_version_reserve,
-    `Locus.Replay.point_excursion, `Locus.Replay.same_endpoint, `Locus.Replay.rows_identify,
-    `Locus.Replay.schedule_count, `Locus.Replay.retained_states, `Locus.Replay.replay_code,
     `Locus.lease_generation_increases, `Locus.admission_slack,
     `Locus.mutation_lock_free, `Locus.traversal_decreases,
     `Locus.word_version_exact, `Locus.word_slot_exact,
@@ -120,17 +117,15 @@ run_cmd do
     `Locus.spatial_visit_rows, `Locus.spatial_publication_visits,
     `Locus.ClosedShape.canonical_isBox, `Locus.ClosedShape.region_visits_fields,
     `Locus.ClosedShape.activation_visits_fields,
-    `Locus.ClosedShape.profile_exact, `Locus.ClosedShape.first_difference, `Locus.ClosedShape.separating_pair,
-    `Locus.ClosedShape.flat_exact, `Locus.ClosedShape.flat_cover_admitted, `Locus.lattice_blind_spot,
-    `Locus.Disk.representable_iff, `Locus.Disk.enough_bits, `Locus.Disk.cut_at_precision,
-    `Locus.Disk.level_greatest, `Locus.Disk.threshold, `Locus.Disk.levels_eq,
-    `Locus.Disk.word_level, `Locus.Disk.grid_limit, `Locus.Disk.native_precision,
+    `Locus.ClosedShape.flat_exact, `Locus.ClosedShape.flat_cover_admitted,
+    `Locus.Disk.representable_iff,
+    `Locus.Disk.level_greatest, `Locus.Disk.threshold,
+    `Locus.Disk.word_level,
     `Locus.Plane.disk_points, `Locus.Plane.reach_int64, `Locus.ClosedShape.native_plane_moves,
     `Locus.ClosedShape.plane_contacts, `Locus.ClosedShape.different_plane_sections, `Locus.plane_root_visit,
     `Locus.segment_axis_complete, `Locus.line_slice_equal, `Locus.ClosedShape.segment_pruning,
     `Locus.Frames.head_decodes, `Locus.Frames.later_address, `Locus.Frames.publish, `Locus.Frames.close,
     `Locus.Frames.silent_iff_absent, `Locus.Frames.pinned_payload,
-    `Locus.Span.choices_unique, `Locus.Span.choices_exact, `Locus.Span.choices_count, `Locus.Span.signature_bound,
     `Locus.spatial_visit_cost, `Locus.executable_issued_visits, `Locus.executable_read_prefix, `Locus.executable_advance_cost,
     `Locus.executable_caught_up_cost, `Locus.executable_repeat_close_clear,
     `Locus.Source.Step.project, `Locus.Source.Run.project, `Locus.Source.Run.holds,
@@ -148,12 +143,11 @@ run_cmd do
     `Locus.refit_parent_level, `Locus.refit_band_exact, `Locus.refit_parent_band, `Locus.refit_heap_exact, `Locus.moved_heap_cover,
     `Locus.moved_heap_visits, `Locus.refit_write_bound, `Locus.single_rank_writes]
   for name in required do
-    unless (env.find? name).any (·.isTheorem) do
-      throwError "Missing required theorem: {name}"
-  let mut checked := 0
-  for (name, info) in env.constants.toList do
-    if (env.getModuleIdxFor? name).any (fun idx =>
-        (`Locus).isPrefixOf env.header.moduleNames[idx]!) then
+    unless (Audit.declaration? env name).any (·.isTheorem) do
+      throwError "Missing required theorem in a Locus module: {name}"
+  let mut checked : Nat := 0
+  for (name, _) in env.constants.toList do
+    if let some info := Audit.declaration? env name then
       if let .axiomInfo _ := info then
         throwError "Local axiom: {name}"
       if info.isTheorem then

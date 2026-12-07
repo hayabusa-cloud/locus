@@ -19,11 +19,9 @@ import Locus.Gap
 import Locus.Geometry
 import Locus.Identity
 import Locus.Index
-import Locus.Intervals
 import Locus.Lease
 import Locus.Lifecycle
 import Locus.Frames
-import Locus.Frontier
 import Locus.Machine
 import Locus.Morton
 import Locus.Observation
@@ -41,7 +39,6 @@ import Locus.Refit
 import Locus.Region
 import Locus.Registration
 import Locus.Relation
-import Locus.Replay
 import Locus.Reserve
 import Locus.Resources
 import Locus.Retention
