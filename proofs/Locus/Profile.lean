@@ -81,8 +81,8 @@ theorem population_box_hits (s : ClosedShape d) (admitted : s.Admissible) :
 theorem enclosure_sides (b a : BoxCover d) :
     boxEncloses b a = true ↔ ∀ i, (b i).lo ≤ (a i).lo ∧ (a i).hi ≤ (b i).hi := by simp [boxEncloses]
 
--- A fixed coordinate leaves no room for an entity ball of positive radius.
-theorem flat_entity_hits {b : BoxCover d} (fixed : (b i).lo = (b i).hi) (e q : ClosedShape d)
+-- A positive integral radius needs a diameter of at least two on every axis.
+theorem thin_entity_hits {b : BoxCover d} (thin : (b i).hi ≤ (b i).lo + 1) (e q : ClosedShape d)
     (fits : boxEncloses b e.bounds = true) :
     e.intersects q = true ↔ ∃ p, e.bounds.Contains p ∧ q.Lattice p := by
   cases e with
@@ -99,7 +99,14 @@ theorem flat_entity_hits {b : BoxCover d} (fixed : (b i).lo = (b i).hi) (e q : C
         funext j; have pair := pt j; simpa [bounds,ballExtent,Interval.contains] using Int.le_antisymm pair.2 pair.1
       exact same ▸ hit
 
-private theorem flat_bounds_admitted {b : BoxCover d} (fixed : (b i).lo = (b i).hi)
+theorem thin_contacts {b : BoxCover d} (thin : (b i).hi ≤ (b i).lo + 1) (e old new : ClosedShape d)
+    (fits : boxEncloses b e.bounds = true) (points : ∀ p, e.bounds.Contains p → (old.Lattice p ↔ new.Lattice p)) :
+    e.intersects old = e.intersects new := by
+  apply Bool.eq_iff_iff.mpr
+  rw [thin_entity_hits thin e old fits,thin_entity_hits thin e new fits]
+  exact exists_congr fun p => and_congr_right (points p)
+
+private theorem thin_bounds_admitted {b : BoxCover d} (thin : (b i).hi ≤ (b i).lo + 1)
     (e : ClosedShape d) (legal : e.Admissible) (fits : boxEncloses b e.bounds = true) :
     e.bounds.Admitted := by
   cases e with
@@ -110,18 +117,16 @@ private theorem flat_bounds_admitted {b : BoxCover d} (fixed : (b i).lo = (b i).
     obtain rfl : r = 0 := by omega
     exact fun j => by simpa [bounds,ballExtent] using legal.1 j
 
-theorem flat_exact (b : BoxCover d) (fixed : (b i).lo = (b i).hi) (old new : ClosedShape d) :
+theorem thin_exact (b : BoxCover d) (thin : (b i).hi ≤ (b i).lo + 1) (old new : ClosedShape d) :
     (∀ p, LegalCenter p → b.Contains p → (old.Lattice p ↔ new.Lattice p)) ↔
     ∀ e : ClosedShape d, e.Admissible → boxEncloses b e.bounds = true →
       e.intersects old = e.intersects new := by
   constructor
   · intro points e legal fits
-    have allowed := flat_bounds_admitted fixed e legal fits
+    have allowed := thin_bounds_admitted thin e legal fits
     have within := (box_encloses_exact b e.bounds e.ordered).mp fits
-    apply Bool.eq_iff_iff.mpr
-    rw [flat_entity_hits fixed e old fits,flat_entity_hits fixed e new fits]
-    exact exists_congr fun p => and_congr_right fun inside =>
-      points p (fun j => ⟨Int.le_trans (allowed j).1 (inside j).1,
+    apply thin_contacts thin e old new fits
+    exact fun p inside => points p (fun j => ⟨Int.le_trans (allowed j).1 (inside j).1,
         Int.le_trans (inside j).2 (allowed j).2⟩) (within p inside)
   · intro entities p legal inside
     have fits : boxEncloses b (ballExtent p 0) = true :=
@@ -155,13 +160,13 @@ private theorem admitted_hull (extent : E → BoxCover d) (tree : Tree E)
         simp only [BoxCover.hull,Interval.hull]
         omega
 
--- A fixed coordinate forces each admitted ball in the subtree to have radius zero.
-theorem flat_cover_admitted {i : Fin d} (shape : E → ClosedShape d) (tree : Tree E)
+-- A thin hull inherits its endpoints from legal boxes and radius-zero balls.
+theorem thin_cover_admitted {i : Fin d} (shape : E → ClosedShape d) (tree : Tree E)
     (leaves : ∀ e ∈ tree.leaves, (shape e).Admissible) (found : tree.cover (fun e => (shape e).bounds) = some b)
-    (fixed : (b i).lo = (b i).hi) : b.Admitted := by
+    (thin : (b i).hi ≤ (b i).lo + 1) : b.Admitted := by
   apply admitted_hull (fun e => (shape e).bounds) tree ?_ found
   intro e mem
-  apply flat_bounds_admitted fixed (shape e) (leaves e mem)
+  apply thin_bounds_admitted thin (shape e) (leaves e mem)
   exact (box_encloses_exact b _ (ordered (shape e))).mpr fun _ inside =>
     tree_encloses _ tree found mem inside
 

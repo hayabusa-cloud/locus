@@ -145,7 +145,7 @@ func (b *bounds) regionChanged(before, after *Shape) bool {
 	if before.r == 0 && after.r == 0 {
 		return b.clip(before) != b.clip(after)
 	}
-	axes := b.varyingAxes()
+	axes := b.axesWiderThan(0)
 	switch axes {
 	case 0, 1, 2, 4: // A point or a segment. A point uses the x axis.
 		axis := bits.TrailingZeros8(max(axes, 1))
@@ -155,11 +155,17 @@ func (b *bounds) regionChanged(before, after *Shape) bool {
 	if old != partial {
 		return old != after.coverage(b)
 	}
-	if before.dim == 3 && axes != 7 && before.r > 0 && after.r > 0 {
-		normal := bits.TrailingZeros8(^axes)
-		return !b.sameDisk(before, after, normal)
+	wide := b.axesWiderThan(1)
+	if before.dim == 3 && wide != 7 && before.r > 0 && after.r > 0 {
+		// Prefer a fixed coordinate. A unit-thick slab has two heights to check.
+		if axes == 7 {
+			axes = wide
+		}
+		if b.sameDisks(before, after, bits.TrailingZeros8(^axes)) {
+			return false
+		}
 	}
-	return true
+	return !b.sameRows(before, after, wide)
 }
 
 func (shape *Shape) crossing(before, after *Shape) Kind {

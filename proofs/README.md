@@ -19,7 +19,7 @@ The default build checks every module imported by `Locus.lean`. A theorem cited 
 | When do two constructor results describe the same region? Can a legal point distinguish different shapes? | [Shape equality](Locus/Equality.lean) |
 | Can a query skip a subtree without missing a match? Do clipped boxes give the right answer when a region moves? | [Index](Locus/Index.lean), [Traversal](Locus/Traversal.lean), [Clip](Locus/Clip.lean) |
 | When do two regions contain or miss a whole subtree? Can two balls intersect between grid points? | [Enclosure](Locus/Enclosure.lean), [Contact](Locus/Contact.lean) |
-| When can a region move skip a segment or a planar branch? | [Flat extents](Locus/Profile.lean), [Segments](Locus/Slice.lean), [Squared distances](Locus/Disk.lean), [Planar sections](Locus/Plane.lean), [Branch test](Locus/Rows.lean) |
+| When can a region move skip a thin or planar branch? | [Thin extents](Locus/Profile.lean), [Segments](Locus/Slice.lean), [Squared distances](Locus/Disk.lean), [One or two planes](Locus/Plane.lean), [Branch test](Locus/Rows.lean) |
 | How do the word operations encode a center in Morton order? | [Morton](Locus/Morton.lean) |
 | Does moving an entity in Morton order produce the same tree as rebuilding it? How many boxes change? | [Permutation](Locus/Permutation.lean), [Refit](Locus/Refit.lean) |
 | When can a writer safely reuse a frame? What if a reader starts or stops during the scan? | [Protection](Locus/Protection.lean), [Retention](Locus/Retention.lean), [Scan](Locus/Scan.lean), [Lease](Locus/Lease.lean), [Demand](Locus/Demand.lean) |

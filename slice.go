@@ -6,20 +6,40 @@ package locus
 
 import "math/bits"
 
-// varyingAxes sets one bit for each coordinate that varies across the extent.
-// In a 2D space the third coordinate is always zero.
-func (b *bounds) varyingAxes() uint8 {
+// In 2D the third coordinate is always zero. Endpoints lie within twice Limit.
+func (b *bounds) axesWiderThan(width int32) uint8 {
 	var axes uint8
-	if b.lo[0] != b.hi[0] {
+	if b.hi[0] > b.lo[0]+width {
 		axes |= 1
 	}
-	if b.lo[1] != b.hi[1] {
+	if b.hi[1] > b.lo[1]+width {
 		axes |= 2
 	}
-	if b.lo[2] != b.hi[2] {
+	if b.hi[2] > b.lo[2]+width {
 		axes |= 4
 	}
 	return axes
+}
+
+// With at most one wide axis, every enclosed entity is a point or a box.
+// Its contact with either region has an integer witness on one of these lines.
+func (b *bounds) sameRows(before, after *Shape, wide uint8) bool {
+	if wide&(wide-1) != 0 {
+		return false
+	}
+	axis := bits.TrailingZeros8(max(wide, 1))
+	j, k := (axis+1)%3, (axis+2)%3
+	row := *b
+	for y := b.lo[j]; y <= b.hi[j]; y++ {
+		row.lo[j] = y
+		for z := b.lo[k]; z <= b.hi[k]; z++ {
+			row.lo[k] = z
+			if before.slice(&row, axis) != after.slice(&row, axis) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // span represents the integral positions [lo, end) along a segment.
@@ -73,12 +93,14 @@ func floorRoot(n uint64) uint64 {
 	}
 }
 
-// Equal projected centers and levels give every enclosed point or box the same membership.
-func (b *bounds) sameDisk(before, after *Shape, axis int) bool {
+// The chosen axis spans at most one unit. Each enclosed point or box that
+// intersects a sphere has an integer witness on one of these planes.
+func (b *bounds) sameDisks(before, after *Shape, axis int) bool {
 	center := before.a
 	center[axis] = after.a[axis]
-	height := b.lo[axis]
-	return center == after.a && before.diskLevel(axis, height) == after.diskLevel(axis, height)
+	lo, hi := b.lo[axis], b.hi[axis]
+	return center == after.a && before.diskLevel(axis, lo) == after.diskLevel(axis, lo) &&
+		(lo == hi || before.diskLevel(axis, hi) == after.diskLevel(axis, hi))
 }
 
 func (s *Shape) diskLevel(axis int, height int32) int64 {
