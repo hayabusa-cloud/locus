@@ -40,6 +40,28 @@ theorem live_permutation_update [BEq Slot] [LawfulBEq Slot] [DecidableEq Slot]
   rw [live_permutation_exact order slot live cut unique within]
   by_cases same : e = slot <;> simp [set,same,exactly]
 
+-- With n live slots, a space with room has a vacancy among slots 0 through n.
+theorem vacancy_bound {capacity : Nat} (rows : List Nat) (unique : rows.Nodup)
+    (within : ∀ slot ∈ rows, slot < capacity) :
+    rows.length < capacity ↔ ∃ slot < capacity, slot ≤ rows.length ∧ slot ∉ rows := by
+  constructor
+  · intro room
+    have hole : ¬ ∀ i, i < rows.length + 1 → i ∈ rows := by
+      intro full
+      have covered : List.range (rows.length + 1) ⊆ rows := fun _ h => full _ (List.mem_range.mp h)
+      exact Nat.not_succ_le_self _ (by simpa using List.nodup_range.length_le_of_subset covered)
+    obtain ⟨slot, missing⟩ := Classical.not_forall.mp hole
+    obtain ⟨bound, vacant⟩ := Classical.not_imp.mp missing
+    exact ⟨slot, by omega, by omega, vacant⟩
+  · rintro ⟨slot, fit, _, vacant⟩
+    have covered : slot :: rows ⊆ List.range capacity := by
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | member
+      · exact List.mem_range.mpr fit
+      · exact List.mem_range.mpr (within x member)
+    exact Nat.lt_of_succ_le (by
+      simpa using (List.nodup_cons.mpr ⟨vacant, unique⟩).length_le_of_subset covered)
+
 -- Binary search preserves an interval of admissible cuts and strictly reduces
 -- its length; neither key collisions nor a changed location affect membership.
 theorem insertion_search_bounds {lo hi : Nat} (pending : lo < hi) :

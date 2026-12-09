@@ -201,6 +201,43 @@ func BenchmarkQueryExtent(b *testing.B) {
 	}
 }
 
+func BenchmarkInsertBlocked(b *testing.B) {
+	for _, capacity := range []int{64, 2048} {
+		b.Run(fmt.Sprint(capacity), func(b *testing.B) {
+			s := newSpace(b, locus.Config{Dimensions: 2, Entities: capacity, Snapshots: 3, Writers: 1})
+			p := point(b, 0, 2)
+			anchor, _ := insert(b, s, p)
+			for range capacity - 2 {
+				insert(b, s, p)
+			}
+			last, _ := insert(b, s, p)
+			blocked := func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, _, err := s.Insert(p); err != iox.ErrWouldBlock {
+						b.Fatal(err)
+					}
+				}
+			}
+			b.Run("Full", blocked)
+			if _, err := s.Remove(last); err != nil {
+				b.Fatal(err)
+			}
+			for i := range 3 {
+				view, err := s.Snapshot()
+				if err != nil {
+					b.Fatal(err)
+				}
+				defer view.Release()
+				if _, err := s.Replace(anchor, point(b, int32(i+1), 2)); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.Run("Pinned", blocked)
+		})
+	}
+}
+
 func BenchmarkReplace(b *testing.B) {
 	for _, dim := range []int{2, 3} {
 		b.Run(fmt.Sprintf("%dD", dim), func(b *testing.B) {

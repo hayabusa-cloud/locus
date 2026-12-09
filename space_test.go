@@ -119,10 +119,18 @@ func TestSnapshotLifetime(t *testing.T) {
 		if _, err := s.Remove(id); err != nil {
 			t.Fatal(err)
 		}
+		vacant, err := s.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
 		next, _ := insert(t, s, point(t, 20, dim))
 		if id == next {
 			t.Fatal("entity generation reused")
 		}
+		if _, ok := vacant.Lookup(id); ok {
+			t.Fatal("removed entity present in snapshot taken before slot reuse")
+		}
+		vacant.Release()
 		for i := range 100 {
 			if _, err := s.Replace(next, point(t, int32(20+i%2), dim)); err != nil {
 				t.Fatal(err)

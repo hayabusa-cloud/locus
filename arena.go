@@ -16,8 +16,10 @@ type record struct {
 	shape      Shape
 	generation uint64
 	key        uint64
-	live       bool
 }
+
+// Removal clears the shape and preserves the generation for a pending Exit.
+func (r *record) live() bool { return r.shape.dim != 0 }
 
 type registration struct {
 	region Shape
@@ -140,7 +142,7 @@ func (s *Space) claim(base, recipient uint64) int {
 		if i == frameIndex(base) || (state != 0 && v == 0) || v >= version(base) {
 			continue
 		}
-		if state != 0 && (s.retained(f, &s.frames[i], v, state&recipientMask) || s.protected(i)) {
+		if state != 0 && (s.retained(f, &s.frames[i], v, state&recipientMask) || s.protected(i, v)) {
 			continue
 		}
 		if s.frames[i].state.CompareAndSwap(state, recipient) {
@@ -150,14 +152,21 @@ func (s *Space) claim(base, recipient uint64) int {
 	return -1
 }
 
-func (s *Space) protected(index int) bool {
-	for i := range s.lanes {
-		if h := s.lanes[i].hazard.Load(); h != 0 && frameIndex(h) == index {
+func (s *Space) protected(index int, material uint64) bool {
+	// Closing advances the version on the same payload. An older
+	// announcement at this address belongs to a previous occupant.
+	holds := func(h uint64) bool {
+		return h != 0 && frameIndex(h) == index && version(h) >= material
+	}
+	lanes := s.lanes
+	for i := range lanes {
+		if holds(lanes[i].hazard.Load()) {
 			return true
 		}
 	}
-	for i := range s.views {
-		if h := s.views[i].hazard.Load(); h != 0 && frameIndex(h) == index {
+	views := s.views
+	for i := range views {
+		if holds(views[i].hazard.Load()) {
 			return true
 		}
 	}

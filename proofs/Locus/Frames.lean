@@ -25,21 +25,47 @@ inductive Publications (start : Head) : Head → Prop where
   | publish : Publications start h → (a : Address) →
       Publications start ⟨h.version + 1, a, h.version + 1⟩
 
--- A scanner rejects its base address and tags at or above its base version.
--- No later validation can newly acquire the old payload it considered reclaiming.
+-- Closing keeps the payload. Every material publication creates a newer one.
+theorem payload_interval {first last : Head} (run : Publications first last) :
+    first.version ≤ last.version ∧
+      ((last.address = first.address ∧ last.payloadVersion = first.payloadVersion) ∨
+       (first.version < last.payloadVersion ∧ last.payloadVersion ≤ last.version)) := by
+  induction run with
+  | initial => exact ⟨Nat.le_refl _, .inl ⟨rfl, rfl⟩⟩
+  | close _ ih =>
+    exact ⟨Nat.le_succ_of_le ih.1,
+      ih.2.imp id fun ⟨fresh, issued⟩ => ⟨fresh, Nat.le_succ_of_le issued⟩⟩
+  | publish _ _ ih =>
+    have fresh := Nat.lt_succ_of_le ih.1
+    exact ⟨Nat.le_of_lt fresh, .inr ⟨fresh, Nat.le_refl _⟩⟩
+
 theorem later_address {base later : Head} (run : Publications base later) :
     base.version ≤ later.version ∧
       (base.address ≠ later.address → base.version < later.payloadVersion) := by
-  induction run with
-  | initial => exact ⟨Nat.le_refl _, fun different => (different rfl).elim⟩
-  | close _ ih => exact ⟨Nat.le_succ_of_le ih.1, ih.2⟩
-  | publish _ _ ih => exact ⟨Nat.le_succ_of_le ih.1, fun _ => Nat.lt_succ_of_le ih.1⟩
+  obtain ⟨ordered, same | fresh⟩ := payload_interval run
+  · exact ⟨ordered, fun different => (different same.1.symm).elim⟩
+  · exact ⟨ordered, fun _ => fresh.1⟩
 
 -- The reference history has an entry exactly when a version produced a frame.
 -- Every retained payload decodes faithfully, and every owed material entry exists.
 structure Represents (cells : Cells α) (history : History α) (owes : Nat → Prop) : Prop where
   sound : ∀ i v x, cells i = some (v, x) → history v = some x
   complete : ∀ v x, owes v → history v = some x → ∃ i, cells i = some (v, x)
+
+-- Several watches can owe the same payload. Each distinct material version
+-- they still need must occur among the four physical tags.
+theorem retained_bound (rep : Represents cells history owes) (versions : List Nat)
+    (distinct : versions.Nodup)
+    (owed : ∀ v ∈ versions, owes v ∧ ∃ x, history v = some x) :
+    versions.length ≤ 4 := by
+  let tag := fun i : Address => (cells i).map Prod.fst
+  have covered : versions ⊆ (List.finRange 4).filterMap tag := by
+    intro v member
+    obtain ⟨needed, x, material⟩ := owed v member
+    obtain ⟨i, stored⟩ := rep.complete v x needed material
+    exact List.mem_filterMap.mpr ⟨i, List.mem_finRange i, by simp [tag, stored]⟩
+  exact Nat.le_trans (distinct.length_le_of_subset covered)
+    (by simpa using List.length_filterMap_le tag (List.finRange 4))
 
 def replaceAt [DecidableEq ι] (f : ι → β) (i : ι) (value : β) (j : ι) : β :=
   if j = i then value else f j
