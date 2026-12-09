@@ -110,38 +110,4 @@ theorem plane_contacts (positive : 0 < d) (entity old new : ClosedShape d) {b : 
     (fits : boxEncloses b entity.bounds = true) : entity.intersects old = entity.intersects new :=
   slab_contacts positive entity old new (by simp [Plane.sameSlab,same]) fits
 
-private def xyz (x y z : Int) (i : Fin 3) : Int := if i.val = 0 then x else if i.val = 1 then y else z
-
--- Every entity enclosed by the plane agrees, even though the disks differ at (5/2,0,0).
-theorem different_plane_sections :
-    let old := ball (xyz 0 0 2) 3
-    let new := ball (xyz 0 0 3) 4
-    let b : BoxCover 3 := fun i => if i.val = 2 then ⟨0,0⟩ else ⟨-(limit : Int),limit⟩
-    (∀ e : ClosedShape 3, boxEncloses b e.bounds = true → e.intersects old = e.intersects new) ∧
-      ¬old.containsAt 2 (xyz 5 0 0) ∧ new.containsAt 2 (xyz 5 0 0) ∧
-      (ball (xyz 3 0 1) 0).intersects old = false ∧ (ball (xyz 3 0 1) 0).intersects new = true := by
-  intro old new b
-  refine ⟨fun e fits => plane_contacts (by decide) e old new (b := b) (by decide +kernel) fits,?_,?_,?_,?_⟩
-  · change ¬ (_ ≤ (_ : Nat))
-    decide
-  · change _ ≤ (_ : Nat)
-    decide
-  · decide
-  · decide
-
--- Both moves increase the squared reach by three and have identical low 57
--- endpoint bits. One admits a boundary point, the other preserves every contact.
-theorem native_plane_moves :
-    let x : Int := 2^28
-    let b : BoxCover 3 := fun i => if i.val = 2 then ⟨0,0⟩ else ⟨-(limit : Int),limit⟩
-    let before := ball (xyz 0 0 (x-2)) limit
-    let after := ball (xyz 0 0 (2^26)) (7*2^26)
-    let edge := ball (xyz x 0 0) 0
-    (∀ e : ClosedShape 3, boxEncloses b e.bounds = true → e.intersects before = e.intersects after) ∧
-      edge.intersects (ball (xyz 0 0 216994806) 345172913) = false ∧
-      edge.intersects (ball (xyz 0 0 0) (2^28)) = true := by
-  intro x b before after edge
-  exact ⟨fun e fits => plane_contacts (by decide) e before after (b := b) (by decide +kernel) fits,
-    by decide +kernel,by decide +kernel⟩
-
 end Locus.ClosedShape

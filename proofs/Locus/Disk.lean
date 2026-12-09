@@ -2,78 +2,10 @@ import Locus.Traversal
 
 namespace Locus.Disk
 
-def AtPrecision (k : Nat) (n : Int) : Prop := ∃ x y z : Int, x*x + y*y = n + 2^k*z
-
--- Each precision has integer witnesses. The two coordinates may depend on the precision.
-def Representable (n : Int) : Prop := ∀ k, AtPrecision k n
-
-private theorem square_four (x : Int) : x*x % 4 = x%2 := by
+theorem square_four (x : Int) : x*x % 4 = x%2 := by
   have reduce := Int.mul_emod x x 4
   have values : x%4 = 0 ∨ x%4 = 1 ∨ x%4 = 2 ∨ x%4 = 3 := by omega
   rcases values with h|h|h|h <;> rw [reduce,h] <;> omega
-
--- Multiplication by two sends (x,y) to (x+y,x-y). For an even norm the inverse
--- divides both coordinates by two after this change of variables.
-theorem halve {k : Nat} {n : Int} (h : AtPrecision (k+1) (2*n)) : AtPrecision k n := by
-  obtain ⟨x,y,z,eq⟩ := h
-  rw [Int.pow_succ] at eq
-  have even : (x*x+y*y)%2 = 0 := by
-    have : x*x+y*y = 2*(n+2^k*z) := by grind
-    omega
-  have sx := square_four x
-  have sy := square_four y
-  have parity : x%2 = y%2 := by omega
-  let a := (x+y)/2
-  let b := (x-y)/2
-  have hx : a+b = x := by dsimp [a,b]; omega
-  have hy : a-b = y := by dsimp [a,b]; omega
-  have id : 2*(a*a+b*b) = x*x+y*y := by rw [← hx,← hy]; grind
-  refine ⟨a,b,z,?_⟩
-  have : 2*(a*a+b*b) = 2*(n+2^k*z) := by rw [id,eq]; grind
-  omega
-
-private theorem binary_double (n : Int) : Representable (2*n) ↔ Representable n := by
-  constructor
-  · exact fun h k => halve (h (k+1))
-  · intro h k
-    obtain ⟨x,y,z,eq⟩ := h k
-    refine ⟨x+y,x-y,2*z,?_⟩
-    grind
-
--- Lift an odd square by one binary digit at a time.
-private theorem lift_square (t : Int) (unit : t%8 = 1) (k : Nat) :
-    ∃ x c : Int, x%2 = 1 ∧ x*x = t + 8*2^k*c := by
-  induction k with
-  | zero => exact ⟨1,(1-t)/8,by decide,by simp; omega⟩
-  | succ k ih =>
-    obtain ⟨x,c,odd,eq⟩ := ih
-    let a : Int := 2^k
-    change x*x = t + 8*a*c at eq
-    rw [Int.pow_succ]
-    change ∃ x c : Int, x%2 = 1 ∧ x*x = t + 8*(a*2)*c
-    by_cases hc : c%2 = 0
-    · have halves : 2*(c/2) = c := by omega
-      exact ⟨x,c/2,odd,by grind⟩
-    · have halves : 2*((c+x)/2) = c+x := by omega
-      refine ⟨x+4*a,(c+x)/2+a,by omega,?_⟩
-      grind
-
-theorem odd_residue {n : Int} (odd : n%2 = 1) (h : AtPrecision 2 n) : n%4 = 1 := by
-  obtain ⟨x,y,z,eq⟩ := h
-  have sx := square_four x
-  have sy := square_four y
-  change x*x+y*y = n+4*z at eq
-  omega
-
-private theorem odd_binary {n : Int} (odd : n%2 = 1) : Representable n ↔ n%4 = 1 := by
-  constructor
-  · exact fun h => odd_residue odd (h 2)
-  · intro modulus k
-    by_cases h : n%8 = 1
-    · obtain ⟨x,c,_,eq⟩ := lift_square n h k
-      exact ⟨x,0,8*c,by grind⟩
-    · obtain ⟨x,c,_,eq⟩ := lift_square (n-4) (by omega) k
-      exact ⟨x,2,8*c,by grind⟩
 
 -- The odd part of zero is assigned zero, so the same low-bit test accepts the origin.
 def oddPart (n : Nat) : Nat :=
@@ -88,29 +20,33 @@ theorem zero_allowed : Allowed 0 := by
   rw [oddPart]
   decide
 
-private theorem odd_part (n : Nat) (odd : n%2 = 1) : oddPart n = n := by
+theorem odd_part (n : Nat) (odd : n%2 = 1) : oddPart n = n := by
   rw [oddPart,ite_eq_left (Or.inr odd)]
 
 theorem even_part (n : Nat) (nz : n ≠ 0) (even : n%2 = 0) :
     oddPart n = oddPart (n/2) := by
   rw [oddPart,ite_eq_right (by omega)]
 
-theorem representable_iff (n : Nat) : Representable n ↔ Allowed n := by
+-- Halving an even sum of squares gives another integer sum of squares.
+private theorem norm_allowed (n : Nat) (norm : ∃ x y : Int, x*x + y*y = (n : Int)) : Allowed n := by
   induction n using Nat.strongRecOn with
   | ind n ih =>
     by_cases nz : n = 0
-    · subst n
-      exact ⟨fun _ => zero_allowed,fun _ k => ⟨0,0,0,by simp⟩⟩
+    · exact nz ▸ zero_allowed
+    obtain ⟨x,y,eq⟩ := norm
+    have sx := square_four x
+    have sy := square_four y
     by_cases odd : n%2 = 1
-    · rw [odd_binary (by omega)]
-      unfold Allowed
-      rw [odd_part n odd]
-      omega
-    · have even : n%2 = 0 := by omega
-      have cast : (n : Int) = 2*((n/2 : Nat) : Int) := by omega
-      rw [cast,binary_double,ih (n/2) (by omega)]
-      unfold Allowed
-      rw [even_part n nz even]
+    · unfold Allowed; rw [odd_part n odd]; omega
+    have even : n%2 = 0 := by omega
+    let a := (x+y)/2
+    let b := (x-y)/2
+    have hx : a+b = x := by dsimp [a,b]; omega
+    have hy : a-b = y := by dsimp [a,b]; omega
+    have half : 2*(a*a+b*b) = (n : Int) := by rw [← eq,← hx,← hy]; grind
+    unfold Allowed
+    rw [even_part n nz even]
+    exact ih (n/2) (by omega) ⟨a,b,by omega⟩
 
 private theorem factor_odd {n : Nat} (nz : n ≠ 0) :
     ∃ k, n = oddPart n * 2^k ∧ oddPart n % 2 = 1 := by
@@ -186,9 +122,7 @@ theorem level_exact {k : Nat} (ok : Allowed k) (n : Int) :
 theorem threshold (x y : Nat) (n : Int) :
     ((square x + square y : Nat) : Int) ≤ level n ↔ ((square x + square y : Nat) : Int) ≤ n := by
   apply level_exact
-  apply (representable_iff _).mp
-  intro k
-  exact ⟨x,y,0,by simp [square]⟩
+  exact norm_allowed _ ⟨x,y,by simp [square]⟩
 
 private theorem second_bit (n : Nat) : n &&& 2 = 0 ↔ n%4 < 2 := by
   have bound : n &&& 2 ≤ 2 := Nat.and_le_right

@@ -101,6 +101,17 @@ theorem executable_advance_empty {x y : X} (step : Executable.Step p bound x (.a
   cases step with
   | advance _ _ _ _ _ _ finished => exact ⟨finished,by simp [Cursor.rows,finished]⟩
 
+-- Cancel keeps the rows already returned and releases this watch's entire
+-- unread interval, even when its current version is only partly consumed.
+theorem executable_cancel {x y : X} (step : Executable.Step p bound x (.release w cut .cancel) y) :
+    y.cursors = x.cursors ∧ y.machine.shared.watches w = none ∧
+    ∀ who v, y.machine.shared.Owes who v ↔ who ≠ w ∧ x.machine.shared.Owes who v := by
+  cases step with
+  | release =>
+    refine ⟨rfl, by simp [set], ?_⟩
+    intro who v
+    by_cases same : who = w <;> simp [Shared.Owes, set, same]
+
 theorem executable_issued {x y : X} (step : Executable.Step p bound x (.writer actor (some op) done) y) (w : Watch) :
     y.machine.store.root = x.machine.store.root+1 ∧
     (y.cursors w y.machine.store.root).returned = [] ∧

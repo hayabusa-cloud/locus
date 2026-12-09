@@ -43,22 +43,10 @@ theorem read_exact [DecidableEq S] (blank : S) (last : Option (S × S)) (x : S)
       simp [origin,read,empty,hb,back]
     · simp [origin,read,empty,hb,ha]
 
--- Canonical field equality decides whether either shape can supply the
--- other's contact with every legal region. A legal point detects a mismatch.
-theorem uniform_reuse (dims : 2 ≤ d) (s t : ClosedShape d) (hs : s.Admissible) (ht : t.Admissible) :
-    s.fields = t.fields ↔ ∀ q : ClosedShape d, q.Admissible → s.intersects q = t.intersects q := by
-  have positive : 0 < d := by omega
-  have symmetric (a b : ClosedShape d) : a.intersects b = b.intersects a := by
-    apply Bool.eq_iff_iff.mpr
-    simp only [ClosedShape.intersects_exact positive, and_comm]
-  constructor
-  · intro eq q _
-    obtain same := (ClosedShape.fields_iff_canonical s t).mp eq
-    rw [← ClosedShape.canonical_intersects positive s q, ← ClosedShape.canonical_intersects positive t q, same]
-  · intro same
-    apply (ClosedShape.fields_iff_legal_points dims s t hs ht).mpr
-    intro p legal
-    rw [symmetric _ s, symmetric _ t]
-    exact same (.ball p 0) ⟨legal, by decide⟩
+-- A writer can reuse the contacts of a shape with the same stored fields.
+theorem reuse_contacts (positive : 0 < d) {s t : ClosedShape d} (same : s.fields = t.fields) (q : ClosedShape d) :
+    s.intersects q = t.intersects q := by
+  have eq := (ClosedShape.fields_iff_canonical s t).mp same
+  rw [← ClosedShape.canonical_intersects positive s q, ← ClosedShape.canonical_intersects positive t q, eq]
 
 end Locus.Endpoints

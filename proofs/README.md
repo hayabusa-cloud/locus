@@ -16,17 +16,17 @@ The default build checks every module imported by `Locus.lean`. A theorem cited 
 | Question | Modules |
 |----------|---------|
 | Do distances, extents, versions and slot numbers fit in the implementation’s integer types? | [Geometry](Locus/Geometry.lean), [Refinement](Locus/Refinement.lean) |
-| When do two constructor results describe the same region? Can a legal point distinguish different shapes? | [Shape equality](Locus/Equality.lean) |
+| When do two constructor results describe the same closed region? | [Shape equality](Locus/Equality.lean) |
 | Can a query skip a subtree without missing a match? Do clipped boxes give the right answer when a region moves? | [Index](Locus/Index.lean), [Traversal](Locus/Traversal.lean), [Clip](Locus/Clip.lean) |
 | When do two regions contain or miss a whole subtree? Can two balls intersect between grid points? | [Enclosure](Locus/Enclosure.lean), [Contact](Locus/Contact.lean) |
 | When can a region move skip a thin or planar branch? | [Thin extents](Locus/Profile.lean), [Segments](Locus/Slice.lean), [Squared distances](Locus/Disk.lean), [One or two planes](Locus/Plane.lean), [Branch test](Locus/Rows.lean) |
 | How do the word operations encode a center in Morton order? | [Morton](Locus/Morton.lean) |
 | Does moving an entity in Morton order produce the same tree as rebuilding it? How many boxes change? | [Permutation](Locus/Permutation.lean), [Refit](Locus/Refit.lean) |
 | When can a writer safely reuse a frame? What if a reader starts or stops during the scan? | [Protection](Locus/Protection.lean), [Retention](Locus/Retention.lean), [Scan](Locus/Scan.lean), [Lease](Locus/Lease.lean), [Demand](Locus/Demand.lean) |
-| Which update becomes visible at a successful compare-and-swap? What happens to the old frame and active subscriptions? | [Store](Locus/Store.lean), [Machine](Locus/Machine.lean), [Lifecycle](Locus/Lifecycle.lean), [Publication](Locus/Publication.lean) |
-| Do the initial entities and later events reconstruct membership at every completed version? | [Relation](Locus/Relation.lean), [Observation](Locus/Observation.lean), [Delivery](Locus/Delivery.lean), [Spatial](Locus/Spatial.lean), [Census](Locus/Census.lean), [Receipt](Locus/Receipt.lean) |
-| How much storage can callers hold, and under what conditions do writers make progress? | [Resources](Locus/Resources.lean), [Capacity](Locus/Capacity.lean), [Progress](Locus/Progress.lean), [Protocol](Locus/Protocol.lean) |
-| Who owns each frame during preparation, retry and close? What can an insert do when a spare is available? | [Provision](Locus/Provision.lean), [Authority](Locus/Authority.lean), [Execution](Locus/Execution.lean), [Reserve](Locus/Reserve.lean), [Admission](Locus/Admission.lean) |
+| Which update becomes visible at a successful compare-and-swap? What happens to the old frame and active subscriptions? | [Store](Locus/Store.lean), [Machine](Locus/Machine.lean), [Lifecycle](Locus/Lifecycle.lean) |
+| Do the initial entities and later events reconstruct membership at every completed version? | [Delivery](Locus/Delivery.lean), [Spatial](Locus/Spatial.lean), [Census](Locus/Census.lean), [Receipt](Locus/Receipt.lean) |
+| How much storage can callers hold, and under what conditions do writers make progress? | [Frames](Locus/Frames.lean), [Capacity](Locus/Capacity.lean), [Protocol](Locus/Protocol.lean) |
+| Who owns each frame during preparation, retry and close? What can an insert do when a spare is available? | [Provision](Locus/Provision.lean), [Authority](Locus/Authority.lean), [Execution](Locus/Execution.lean), [Admission](Locus/Admission.lean) |
 | How does a watch keep its original closing version when another caller publishes it? Why does an entity ID stay retired when its slot is reused? | [Registration](Locus/Registration.lean), [Closing](Locus/Closing.lean), [Identity](Locus/Identity.lean) |
 | Does the tree walk emit every expected event in order? How many visits can a read take? | [Rows](Locus/Rows.lean), [Visits](Locus/Visits.lean), [Cursor](Locus/Cursor.lean), [Work](Locus/Work.lean) |
 | How do snapshot protection, writer-slot release and the response seen by the caller fit together? | [Source](Locus/Source.lean) |
@@ -34,7 +34,7 @@ The default build checks every module imported by `Locus.lean`. A theorem cited 
 
 ## What the checks cover
 
-Four physical addresses serve material updates and snapshots across closing versions. A reader validates the version after sampling its crossing bit. Two bits per watch suffice to report an entity update and compute its next crossing from the new contact. [Frames](Locus/Frames.lean) · [Concurrent lookup](Locus/Audience.lean) · [Crossings](Locus/Crossing.lean)
+Four physical addresses serve material updates and snapshots across closing versions. Several watches can owe the same payload. Each distinct owed material version occupies an address. A reader validates the version after sampling its crossing bit. Two bits per watch suffice to report an entity update and compute its next crossing from the new contact. [Frames](Locus/Frames.lean) · [Concurrent lookup](Locus/Audience.lean) · [Crossings](Locus/Crossing.lean)
 
 The endpoint decoder recovers the old or new memberships from the preceding entity move. It obtains fresh contacts when the shape matches neither endpoint. [Endpoint reuse](Locus/Endpoints.lean)
 

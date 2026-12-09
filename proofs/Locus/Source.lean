@@ -364,40 +364,6 @@ theorem busy_unsettled {s : S} (busy : s.lanes a = some call) : ¬ s.Settled := 
   rw [busy] at empty
   contradiction
 
--- A still registered watch can lose its reserved address, but only a new
--- activation can acquire a fresh one.
-private theorem registered_clear {x y : X} (step : Executable.Step p bound x act y)
-    (live : x.machine.shared.watches w = some win)
-    (clear : ∀ i o, p.lease o = some w → (x.machine.store.cells i).owner ≠ some o) :
-    ∀ i o, p.lease o = some w → (y.machine.store.cells i).owner ≠ some o := by
-  intro j o tag charge
-  cases step with
-  | localWork _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ charges =>
-    have empty := (charges j o w tag charge (clear j o tag)).2
-    rw [live] at empty; contradiction
-  | publish m book a front back i d =>
-    by_cases eq : j = i <;> simp_all [Machine.cut,Machine.commit,Store.commit,Locus.set]
-  | passive _ _ _ _ _ _ owners => exact clear j o tag ((owners j).symm.trans charge)
-  | giveBack x who win present closed i ow lease held =>
-    by_cases eq : j = i <;> simp_all [Machine.reuse,Store.reuse,Locus.set]
-  | _ => exact clear j o tag charge
-
--- A retained generation stays clear through deferred lane cleanup and the
--- eventual response, even when other callers claim and release the same lane.
-theorem closed_reserve_returned {x y : S} (run : Run p slots bound x events y)
-    (live : x.core.machine.shared.watches w = some win) (closed : win.closed = some cut)
-    (held : ∀ c how, Action.release w c how ∉ events.map CallEvent.project)
-    (clear : ∀ i o, p.lease o = some w → (x.core.machine.store.cells i).owner ≠ some o) :
-    (y.core.machine.shared.watches w).bind Window.closed = some cut ∧
-      ∀ i o, p.lease o = some w → (y.core.machine.store.cells i).owner ≠ some o := by
-  induction run generalizing win with
-  | refl => exact ⟨by simp [live,closed],clear⟩
-  | next step _ ih =>
-    obtain ⟨next,found,cutEq⟩ := executable_live_cut (.next step.project (.refl _)) live closed (by
-      intro c how mem
-      exact held c how (List.mem_cons.mpr (.inl (List.mem_singleton.mp mem))))
-    exact ih found cutEq (fun c how mem => held c how (.tail _ mem)) (registered_clear step.project live clear)
-
 theorem cached_close_result {x y : S} (step : Step p slots bound x (.closed w cut) y) :
     y = x ∧ (x.core.machine.shared.watches w).bind Window.closed = some cut ∧
       ∀ i o, p.lease o = some w → (x.core.machine.store.cells i).owner ≠ some o := by

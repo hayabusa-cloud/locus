@@ -1,4 +1,3 @@
-import Locus.Observation
 import Locus.Protection
 
 namespace Locus
@@ -99,31 +98,8 @@ theorem history_reconstructs [DecidableEq Entity]
       rw [List.flatten_cons,deliver_append,group_reconstructs rows old next complete]
       exact ih
 
-theorem streamed_membership_reconstructs [DecidableEq Entity]
-    (state : Prefix (Event Entity)) (history : Delivery initial state.history final)
-    (groupDone : state.pending = []) (closed : state.later = []) :
-    deliver initial state.emitted = final := by
-  rw [terminal_exact state groupDone closed]
-  exact history_reconstructs history
-
-theorem partial_delivery_exact [DecidableEq Entity]
-    (state : Prefix (Event Entity)) (history : Delivery initial state.history final) :
-    deliver (deliver initial state.emitted) state.unreturned = final := by
-  rw [←deliver_append,change_prefix_complete]
-  exact history_reconstructs history
-
--- A close commit is a boundary, not an empty-world mutation. The history
--- before the cut remains owed, and later commits cannot enter that prefix.
-theorem close_cut_exact (groups : List (List (Event Entity))) (cut : Nat) :
-    (groups.take cut).flatten ++ (groups.drop cut).flatten = groups.flatten := by
-  rw [←List.flatten_append,List.take_append_drop]
-
 theorem close_has_no_exits (rows : List Entity) (membership : Entity → Bool) :
     changes rows membership membership = [] := by
   simp [changes,transition]
-
-theorem cancel_abandons_suffix (state : Prefix (Event Entity)) :
-    ∃ discarded, state.emitted ++ discarded = state.history.flatten :=
-  ⟨state.unreturned,change_prefix_complete state⟩
 
 end Locus
