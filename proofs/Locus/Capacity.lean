@@ -1,6 +1,4 @@
 import Locus.Machine
-import Locus.Progress
-import Locus.Resources
 
 namespace Locus
 
@@ -31,25 +29,13 @@ theorem private_count_bounded {s : Store Slot (Fin owners) Value} (safe : s.Safe
     (l₂ := List.finRange owners) (by intro i hi; exact List.mem_finRange i)
   simpa using count
 
-def claimFirst (available : Slot → Bool) : List Slot → Option Slot
-  | [] => none
-  | slot::rest => if available slot then some slot else claimFirst available rest
+def claimFirst (available : Slot → Bool) : List Slot → Option Slot := List.find? available
 
 theorem admission_progress (available : Slot → Bool) (slots : List Slot)
     (capacity : ∃ slot ∈ slots, available slot = true) :
     ∃ slot, claimFirst available slots = some slot ∧ available slot = true := by
-  induction slots with
-  | nil => simp at capacity
-  | cons i rest ih =>
-      by_cases free : available i = true
-      · exact ⟨i,by simp [claimFirst,free],free⟩
-      · have later : ∃ slot ∈ rest, available slot = true := by
-          obtain ⟨j,member,found⟩ := capacity
-          rcases List.mem_cons.mp member with equal | after
-          · subst j; contradiction
-          · exact ⟨j,after,found⟩
-        obtain ⟨j,found,freej⟩ := ih later
-        exact ⟨j,by simpa [claimFirst,free] using found,freej⟩
+  obtain ⟨slot,chosen⟩ := Option.isSome_iff_exists.mp (List.find?_isSome.mpr capacity)
+  exact ⟨slot,chosen,List.find?_some chosen⟩
 
 -- Successful claims consume private capacity. Their ownership cannot be
 -- mistaken for an abandoned, ownerless reservation by another scanner.
@@ -80,11 +66,5 @@ theorem close_settles (run : Nat → List Nat)
     | succ n ih => have := drain_decreases (continues n); omega
   have := bounded (drainRank (run 0)+1)
   omega
-
--- The progress argument counts steps taken by pending writers. Pauses,
--- observations and calls refused for lack of capacity do not publish a version.
-theorem source_mutation_progress (run : Nat → State) (attempts : State → List Attempt)
-    (quiet : ∀ n, QuietPoolStep root bound (attempts (run n)) (attempts (run (n+1)))) : False :=
-  mutation_lock_free (fun n => attempts (run n)) quiet
 
 end Locus

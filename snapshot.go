@@ -71,7 +71,7 @@ func (v Snapshot) Lookup(id ID) (Entity, bool) {
 		return Entity{}, false
 	}
 	r := v.space.frames[frameIndex(v.token)].entities[id.slot]
-	if !r.live || r.generation != id.generation {
+	if !r.live() || r.generation != id.generation {
 		return Entity{}, false
 	}
 	return v.space.entity(int(id.slot), r), true

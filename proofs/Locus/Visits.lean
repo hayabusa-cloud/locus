@@ -145,10 +145,21 @@ def Geometry.regionViable (g : Geometry S) (old new : S) (b : BoxCover g.dimensi
     | some i => decide (lineSlice (g.isBox old) (g.bounds old) b i ≠ lineSlice (g.isBox new) (g.bounds new) b i)
     | none =>
       let previous := coverage (g.isBox old) (g.bounds old) b
-      if previous = .mixed then !Plane.sameDisk (g.isBox old) (g.isBox new) b (g.bounds old) (g.bounds new)
+      if previous = .mixed then
+        !(Plane.sameSlab (g.isBox old) (g.isBox new) b (g.bounds old) (g.bounds new) ||
+          sameRows (g.isBox old) (g.isBox new) b (g.bounds old) (g.bounds new))
       else previous != coverage (g.isBox new) (g.bounds new) b
 
--- A partially covered planar root takes one empty visit when the disk test succeeds.
+-- Equality on the occupied heights lets a partially covered root finish in one visit.
+theorem slab_root_visit (g : Geometry S) (old new : S) (extent : E → BoxCover g.dimensions)
+    (l r : Tree E) (row : E → Option R) {b : BoxCover g.dimensions}
+    (cover : (Tree.branch l r).cover extent = some b) (wide : segmentAxis b = none)
+    (mixed : coverage (g.isBox old) (g.bounds old) b = .mixed) (sphere : g.isBox old = false)
+    (same : Plane.sameSlab (g.isBox old) (g.isBox new) b (g.bounds old) (g.bounds new) = true) :
+    (Tree.branch l r).visits extent (g.regionViable old new) row = [none] := by
+  have tags : (g.isBox old && g.isBox new) = false := by simp [sphere]
+  simp [Tree.visits,Geometry.regionViable,cover,tags,wide,mixed,same]
+
 theorem plane_root_visit (g : Geometry S) (old new : S) (extent : E → BoxCover g.dimensions)
     (l r : Tree E) (row : E → Option R) {b : BoxCover g.dimensions}
     (cover : (Tree.branch l r).cover extent = some b) (wide : segmentAxis b = none)
@@ -157,8 +168,7 @@ theorem plane_root_visit (g : Geometry S) (old new : S) (extent : E → BoxCover
     (Tree.branch l r).visits extent (g.regionViable old new) row = [none] := by
   have spheres := same
   simp only [Plane.sameDisk,Bool.and_eq_true,Bool.not_eq_true'] at spheres
-  have tags : (g.isBox old && g.isBox new) = false := by simp [spheres.1.1]
-  simp [Tree.visits,Geometry.regionViable,cover,tags,wide,mixed,same]
+  exact slab_root_visit g old new extent l r row cover wide mixed spheres.1.1 (by simp [Plane.sameSlab,same])
 
 def spatialVisits [DecidableEq E] [DecidableEq W] (g : Geometry S) (height : Nat) (hit : S → S → Bool)
     (w : W) (f : Indexed E W S) (op : SpatialOp E W S) : List (Option (Event E)) :=

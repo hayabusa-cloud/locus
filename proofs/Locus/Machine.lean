@@ -1,7 +1,6 @@
 import Locus.Store
 import Locus.Scan
 import Locus.Lease
-import Locus.Publication
 
 namespace Locus
 
@@ -308,5 +307,10 @@ theorem initial_machine_safe [DecidableEq Slot] (slot : Slot) (value : Value) :
   · exact ⟨⟨by simp [Machine.initial,set],by intro r v h; cases h⟩,
       by intro w window h; cases h⟩
   · intro i d h; cases h
+
+theorem real_time_order {invokeA commitA returnA invokeB commitB returnB : Nat}
+    (insideA : invokeA ≤ commitA ∧ commitA ≤ returnA)
+    (insideB : invokeB ≤ commitB ∧ commitB ≤ returnB)
+    (precedes : returnA < invokeB) : commitA < commitB := by omega
 
 end Locus

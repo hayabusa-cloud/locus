@@ -6,6 +6,7 @@ package locus_test
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"weak"
 
@@ -249,6 +250,131 @@ func TestCancelOneWatchPreservesAnother(t *testing.T) {
 	}
 	if err := b.Cancel(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCancelDuringRegionMove(t *testing.T) {
+	c := config(2)
+	c.Entities, c.Subscriptions = 2, 2
+	s := newSpace(t, c)
+	left, right := point(t, 0, 2), point(t, 5, 2)
+	id, _ := insert(t, s, left)
+	other, _ := insert(t, s, left)
+	watch := func(q locus.Shape) locus.Subscription {
+		t.Helper()
+		w, err := s.Watch(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial(t, w)
+		return w
+	}
+	moving, fixed := watch(right), watch(left)
+	replace := func(q locus.Shape) locus.Version {
+		t.Helper()
+		v, err := s.Replace(id, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	shared := replace(right)
+	move, err := moving.Region(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prefix [2]locus.Change
+	batch, err := moving.Read(prefix[:], 8)
+	if err != iox.ErrMore || batch.Count != 2 || batch.Through != shared ||
+		prefix[0] != (locus.Change{ID: id, Version: shared, Kind: locus.Enter}) {
+		t.Fatal(prefix, batch, err)
+	}
+	if prefix[1] != (locus.Change{ID: id, Version: move, Kind: locus.Exit}) &&
+		prefix[1] != (locus.Change{ID: other, Version: move, Kind: locus.Enter}) {
+		t.Fatal("unexpected first row of region move", prefix[1])
+	}
+
+	enter, exit := replace(left), replace(right)
+	if _, err := s.Replace(id, left); err != iox.ErrWouldBlock {
+		t.Fatal("four retained versions", err)
+	}
+	if err := moving.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	// Only the unfinished region move was private to the cancelled watch.
+	last := replace(left)
+	if _, err := s.Replace(id, right); err != iox.ErrWouldBlock {
+		t.Fatal("the fixed watch still needs all four crossings", err)
+	}
+	rows, batch, err := changes(t, fixed)
+	want := []locus.Change{
+		{ID: id, Version: shared, Kind: locus.Exit},
+		{ID: id, Version: enter, Kind: locus.Enter},
+		{ID: id, Version: exit, Kind: locus.Exit},
+		{ID: id, Version: last, Kind: locus.Enter},
+	}
+	if err != iox.ErrWouldBlock || batch.Through != last || !slices.Equal(rows, want) {
+		t.Fatalf("got %v through %d with %v, want %v through %d", rows, batch.Through, err, want, last)
+	}
+	if err := fixed.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSnapshotsAcrossWatchCloseShareAFrame(t *testing.T) {
+	s := newSpace(t, config(2))
+	id, _ := insert(t, s, point(t, 0, 2))
+	var watches [2]locus.Subscription
+	for i := range watches {
+		w, err := s.Watch(point(t, 0, 2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial(t, w)
+		watches[i] = w
+	}
+	take := func() locus.Snapshot {
+		t.Helper()
+		view, err := s.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	replace := func(x int32, want error) {
+		t.Helper()
+		if _, err := s.Replace(id, point(t, x, 2)); err != want {
+			t.Fatalf("replace at %d returned %v, want %v", x, err, want)
+		}
+	}
+	replace(1, nil)
+	before := take()
+	for _, w := range watches {
+		if err := w.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := take()
+	if after.Version() != before.Version()+2 {
+		t.Fatal("closing two watches", before.Version(), after.Version())
+	}
+	replace(2, nil)
+	second := take()
+	replace(3, nil)
+	third := take()
+	replace(4, nil)
+	replace(5, iox.ErrWouldBlock)
+	before.Release()
+	replace(5, iox.ErrWouldBlock)
+	if e, ok := after.Lookup(id); !ok || e.Shape != point(t, 1, 2) {
+		t.Fatal("snapshot after both watches closed lost its entity", e, ok)
+	}
+	after.Release()
+	replace(5, nil)
+	second.Release()
+	third.Release()
+	if _, err := s.Close(); err != nil || !s.Settled() {
+		t.Fatal(err, s.Settled())
 	}
 }
 

@@ -32,7 +32,7 @@ private theorem far_attains (a : Interval) (ordered : a.lo ≤ a.hi) (c : Int) :
     simp only [farEnd,ite_eq_right left,reach,Int.max_eq_right right,Interval.contains]
     exact ⟨⟨ordered,Int.le_refl _⟩,by omega⟩
 
-private def farSquared (axes : List (Fin d)) (b : BoxCover d) (c : Fin d → Int) : Nat :=
+def farSquared (axes : List (Fin d)) (b : BoxCover d) (c : Fin d → Int) : Nat :=
   (axes.map fun i => square (reach (b i) (c i)).toNat).sum
 
 private theorem far_upper (axes : List (Fin d)) (inside : b.Contains p) (c : Fin d → Int) :
@@ -380,41 +380,5 @@ theorem coverage_branch_overlap {oldBox newBox : Bool} {old new b : BoxCover d}
   by_cases z : overlapsBox b new = true
   · exact Or.inr z
   simp [miss oldBox old ho oldBound a,miss newBox new hn newBound z] at visit
-
-private def lineExtent (d : Nat) : BoxCover d := fun i => if i.val = 0 then ⟨-2,2⟩ else ⟨0,0⟩
-private def tangentCenter (d : Nat) (x y : Int) : Fin d → Int :=
-  fun i => if i.val = 0 then x else if i.val = 1 then y else 0
-private def radialRange (b : BoxCover d) (c : Fin d → Int) : Nat × Nat :=
-  (squaredDistance (List.finRange d) c (b.clamp c), farSquared (List.finRange d) b c)
-
--- On one fixed segment, even both exact radial extrema lose which point is tangent.
-theorem tangencies_same_range {d : Nat} (dim : d = 2 ∨ d = 3) :
-    let b := lineExtent d
-    let c := tangentCenter d 1 1
-    let down := tangentCenter d 1 (-1)
-    let left := tangentCenter d (-1) 1
-    let dist := squaredDistance (List.finRange d)
-    radialRange b c = (1,10) ∧ radialRange b down = (1,10) ∧ radialRange b left = (1,10) ∧
-    (∀ p, b.Contains p → (dist c p ≤ 1 ↔ dist down p ≤ 1)) ∧
-    (∃ p, b.Contains p ∧ dist c p ≤ 1 ∧ 1 < dist left p) := by
-  dsimp only
-  refine ⟨?_,?_,?_,?_,?_⟩
-  · rcases dim with rfl | rfl <;> decide
-  · rcases dim with rfl | rfl <;> decide
-  · rcases dim with rfl | rfl <;> decide
-  · intro p inside
-    have axis (i : Fin d) : square (tangentCenter d 1 1 i - p i).natAbs = square (tangentCenter d 1 (-1) i - p i).natAbs := by
-      by_cases h : i.val = 1
-      · have h0 : i.val ≠ 0 := by omega
-        have hp := inside i
-        simp [lineExtent,h0,Interval.contains] at hp
-        have atZero : p i = 0 := by omega
-        simp [tangentCenter,h,atZero]
-      · simp [tangentCenter,h]
-    simp only [squaredDistance,axis]
-  · refine ⟨tangentCenter d 1 0,?_,?_,?_⟩
-    · intro i; by_cases h : i.val = 0 <;> simp [lineExtent,tangentCenter,h,Interval.contains]
-    · rcases dim with rfl | rfl <;> decide
-    · rcases dim with rfl | rfl <;> decide
 
 end Locus

@@ -68,19 +68,12 @@ func (s *Space) mutate(op uint8, id ID, shape Shape) (ID, Version, error) {
 		old := &s.frames[frameIndex(base)]
 		slot := int(id.slot)
 		if op == insertOp {
-			slot = -1
-			for i, r := range old.entities {
-				if !r.live {
-					slot = i
-					break
-				}
-			}
-			if slot < 0 {
+			if old.count == len(old.entities) {
 				return ID{}, 0, iox.ErrWouldBlock
 			}
-		} else if !old.entities[slot].live || old.entities[slot].generation != id.generation {
+		} else if r := &old.entities[slot]; !r.live() || r.generation != id.generation {
 			return ID{}, 0, ErrStale
-		} else if op == replaceOp && old.entities[slot].shape == shape {
+		} else if op == replaceOp && r.shape == shape {
 			return id, Version(version(base)), nil
 		}
 		v := version(base) + 1
@@ -92,18 +85,20 @@ func (s *Space) mutate(op uint8, id ID, shape Shape) (ID, Version, error) {
 			return ID{}, 0, iox.ErrWouldBlock
 		}
 		f := s.copyFrame(dst, base)
-		r := f.entities[slot]
+		var r record
+		if op == insertOp {
+			slot = f.firstVacant()
+			r.generation = v
+		} else {
+			r = f.entities[slot]
+		}
 		f.change.kind, f.change.slot = entityOp, slot
 		if len(f.crossings) != 0 {
 			f.change.before = r.shape
 			f.markCrossings(old, shape)
 		}
-		if op == insertOp {
-			r.generation = v
-		}
-		r.live = op != removeOp
 		r.shape = shape
-		if r.live {
+		if r.live() {
 			r.key = shape.key()
 		}
 		f.entities[slot] = r

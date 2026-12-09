@@ -166,49 +166,71 @@ func TestOwnSilentRegionMoves(t *testing.T) {
 func TestRowlessRegionHistory(t *testing.T) {
 	const moves = 12
 	for _, dim := range []int{2, 3} {
-		for first := 1; first < moves; first++ {
-			for second := first + 1; second <= moves; second++ {
-				s := newSpace(t, config(dim))
-				left, _ := insert(t, s, point(t, -2, dim))
-				insert(t, s, point(t, 2, dim))
-				w, err := s.Watch(watchBox(t, dim, -2, -1))
-				if err != nil {
-					t.Fatal(err)
+		// Every box contains only the left point. Changing its right edge
+		// changes the root clip and adds two empty visits to the read.
+		var boxes [2][2]locus.Shape
+		for lo := range boxes {
+			for hi := range boxes[lo] {
+				boxes[lo][hi] = watchBox(t, dim, -2-int32(lo), -1+int32(hi))
+			}
+		}
+		for mask := range 1 << moves {
+			s := newSpace(t, locus.Config{Dimensions: dim, Entities: 2, Subscriptions: 1, Snapshots: 1, Writers: 1})
+			left, _ := insert(t, s, point(t, -2, dim))
+			insert(t, s, point(t, 2, dim))
+			w, err := s.Watch(boxes[0][0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := initial(t, w); len(got) != 1 || got[left] != point(t, -2, dim) {
+				t.Fatal(got)
+			}
+			long := func(i int) bool { return mask&(1<<i) != 0 }
+			var published, older, hi int
+			var next locus.Shape
+			for i := range moves {
+				if i >= 2 && long(i-2) {
+					older++ // This move's frame now predates the current head.
 				}
-				if got := initial(t, w); len(got) != 1 || got[left] != point(t, -2, dim) {
-					t.Fatal(got)
+				if long(i) {
+					hi = 1 - hi
 				}
-				// Every region contains only the left point. Changing the right
-				// endpoint changes the root clip and costs two more visits.
-				for i := 1; i <= moves; i++ {
-					hi := int32(-1)
-					if i >= first && i < second {
-						hi = 0
+				next = boxes[(i+1)%2][hi]
+				v, err := w.Region(next)
+				if older == 3 {
+					if v != 0 || err != iox.ErrWouldBlock {
+						t.Fatalf("%dD mask %b move %d with three older frames: %d, %v", dim, mask, i, v, err)
 					}
-					v, err := w.Region(watchBox(t, dim, -2-int32(i%2), hi))
-					if v != w.Version()+locus.Version(i) || err != nil {
-						t.Fatalf("%dD long visits at %d,%d: move %d returned %d, %v", dim, first, second, i, v, err)
-					}
+					break
 				}
-				var row [1]locus.Change
-				for i := 1; i <= moves; i++ {
-					v := w.Version() + locus.Version(i)
-					if i == first || i == second {
-						for range 2 {
-							page, err := w.Read(row[:], 1)
-							if err != iox.ErrMore || page != (locus.Batch{Through: v - 1}) {
-								t.Fatal(i, page, err)
-							}
+				published++
+				if v != w.Version()+locus.Version(published) || err != nil {
+					t.Fatalf("%dD mask %b move %d: %d, %v", dim, mask, i, v, err)
+				}
+			}
+			var row [1]locus.Change
+			for i := range published {
+				v := w.Version() + locus.Version(i+1)
+				if long(i) {
+					for range 2 {
+						page, err := w.Read(row[:], 1)
+						if err != iox.ErrMore || page != (locus.Batch{Through: v - 1}) {
+							t.Fatalf("%dD mask %b partial version %d: %+v, %v", dim, mask, v, page, err)
 						}
 					}
-					want := iox.ErrMore
-					if i == moves {
-						want = iox.ErrWouldBlock
-					}
-					page, err := w.Read(row[:], 1)
-					if err != want || page != (locus.Batch{Through: v}) {
-						t.Fatal(i, page, err)
-					}
+				}
+				want := iox.ErrMore
+				if i+1 == published {
+					want = iox.ErrWouldBlock
+				}
+				page, err := w.Read(row[:], 1)
+				if err != want || page != (locus.Batch{Through: v}) {
+					t.Fatalf("%dD mask %b completed version %d: %+v, %v", dim, mask, v, page, err)
+				}
+			}
+			if published < moves {
+				if v, err := w.Region(next); err != nil || v != w.Version()+locus.Version(published+1) {
+					t.Fatalf("%dD mask %b retry after drain: %d, %v", dim, mask, v, err)
 				}
 			}
 		}

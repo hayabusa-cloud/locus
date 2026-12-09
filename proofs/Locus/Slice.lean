@@ -230,4 +230,81 @@ theorem line_slice_misses {b q : BoxCover d} {i j : Fin d} (other : j ≠ i)
     exact of_decide_eq_true (List.all_eq_true.mp yes j ((other_axes i j).mpr other))
   simp only [lineSlice,ite_true,ite_eq_right absent]
 
+-- Removing one unit of width turns a two-row strip or a four-row tube into a segment.
+def rowAxis (b : BoxCover d) : Option (Fin d) :=
+  segmentAxis fun j => ⟨min ((b j).lo + 1) (b j).hi, (b j).hi⟩
+
+theorem row_axis_sound {b : BoxCover d} (found : rowAxis b = some i) :
+    (∀ j, j ≠ i → (b j).hi ≤ (b j).lo + 1) ∧ ∃ j, (b j).hi ≤ (b j).lo + 1 := by
+  obtain ⟨along,j,fixed⟩ := segment_axis_sound found
+  have narrow (k : Fin d) (eq : min ((b k).lo + 1) (b k).hi = (b k).hi) :
+      (b k).hi ≤ (b k).lo + 1 := by omega
+  exact ⟨fun k ne => narrow k (along k ne),j,narrow j fixed⟩
+
+private def allRows (test : BoxCover d → Bool) : List (Fin d) → BoxCover d → Bool
+  | [], b => test b
+  | j :: js, b =>
+    allRows test js (b.onAxis j ⟨(b j).lo,(b j).lo⟩) &&
+    allRows test js (b.onAxis j ⟨(b j).hi,(b j).hi⟩)
+
+theorem face_contains {b : BoxCover d} (j : Fin d) (height : (b j).contains y) :
+    (b.onAxis j ⟨y,y⟩).Contains p ↔ b.Contains p ∧ p j = y := by
+  constructor
+  · intro face
+    have pair : y ≤ p j ∧ p j ≤ y := by simpa [BoxCover.onAxis,Interval.contains] using face j
+    have eq := Int.le_antisymm pair.2 pair.1
+    refine ⟨fun k => ?_,eq⟩
+    by_cases same : k = j
+    · simpa [same,eq] using height
+    · simpa [BoxCover.onAxis,same] using face k
+  · rintro ⟨inside,eq⟩ k
+    by_cases same : k = j
+    · simp [BoxCover.onAxis,same,eq,Interval.contains]
+    · simpa [BoxCover.onAxis,same] using inside k
+
+private theorem all_rows_exact (P : (Fin d → Int) → Prop) (test : BoxCover d → Bool)
+    (line : ∀ b, b.Ordered → Along b i → (test b = true ↔ ∀ p, b.Contains p → P p))
+    (js : List (Fin d)) (b : BoxCover d) (ordered : b.Ordered)
+    (narrow : ∀ j ∈ js, (b j).hi ≤ (b j).lo + 1)
+    (fixed : ∀ j, j ≠ i → j ∉ js → (b j).lo = (b j).hi) :
+    allRows test js b = true ↔ ∀ p, b.Contains p → P p := by
+  induction js generalizing b with
+  | nil => exact line b ordered (fun j other => fixed j other (by simp))
+  | cons j rest ih =>
+    have face (y : Int) := ih (b.onAxis j ⟨y,y⟩)
+      (by intro k; by_cases h : k = j <;> simp [BoxCover.onAxis,h,ordered k])
+      (by intro k hk; by_cases h : k = j
+          · simp [BoxCover.onAxis,h]; omega
+          · simpa [BoxCover.onAxis,h] using narrow k (by simp [hk]))
+      (by intro k other outside; by_cases h : k = j
+          · simp [BoxCover.onAxis,h]
+          · simpa [BoxCover.onAxis,h] using fixed k other (by simp [h,outside]))
+    have lo : (b j).contains (b j).lo := ⟨Int.le_refl _,ordered j⟩
+    have hi : (b j).contains (b j).hi := ⟨ordered j,Int.le_refl _⟩
+    simp only [allRows,Bool.and_eq_true,face,face_contains j lo,face_contains j hi]
+    constructor
+    · intro ⟨left,right⟩ p inside
+      have bounds := inside j
+      have width := narrow j (by simp)
+      change (b j).lo ≤ p j ∧ p j ≤ (b j).hi at bounds
+      rcases (show p j = (b j).lo ∨ p j = (b j).hi by omega) with h | h
+      · exact left p ⟨inside,h⟩
+      · exact right p ⟨inside,h⟩
+    · intro h; exact ⟨fun p hp => h p hp.1,fun p hp => h p hp.1⟩
+
+def sameRows (oldBox newBox : Bool) (b old new : BoxCover d) : Bool :=
+  (rowAxis b).any fun i => allRows
+    (fun row => decide (lineSlice oldBox old row i = lineSlice newBox new row i)) ((List.finRange d).erase i) b
+
+theorem same_rows_exact {b : BoxCover d} (ordered : b.Ordered) (axis : rowAxis b = some i)
+    (oldBox newBox : Bool) (old new : BoxCover d) :
+    sameRows oldBox newBox b old new = true ↔
+      ∀ p, b.Contains p → (regionContains oldBox old p ↔ regionContains newBox new p) := by
+  simp only [sameRows,axis,Option.any_some]
+  apply all_rows_exact (i := i)
+  · intro row order along; simpa using line_slice_equal order along oldBox newBox old new
+  · exact ordered
+  · exact fun j mem => (row_axis_sound axis).1 j ((other_axes i j).mp mem)
+  · intro j other absent; exact False.elim (absent ((other_axes i j).mpr other))
+
 end Locus

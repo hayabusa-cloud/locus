@@ -16,6 +16,7 @@ go run ./tools/bench -dimensions 2 -entities 4096 -writers 8 -rate 10000 -n 1000
 | `BenchmarkQuerySparse` | Queries matching all live entities in a space with 1,024 reserved slots, with one or five entities present. |
 | `BenchmarkQueryExtent` | Queries against 256 points in 2D or 3D. The cases cover a cluster in a ball’s bounding-box corner, two regions containing every point, and a disjoint point query. Visit counts come from a separate one-visit traversal outside the timed loop. |
 | `BenchmarkReplace` | Updating one live entity. |
+| `BenchmarkInsertBlocked` | Retrying an insert with every entity slot occupied, or with one vacant slot and three snapshots holding the historical frames. Both cases run at capacities 64 and 2,048. |
 | `BenchmarkReplacePopulated` | Updating one of 256 entities when it keeps its position in Morton order or moves from one end to the other. |
 | `BenchmarkObserve` | Updating an entity and reading the resulting change. |
 | `BenchmarkReadQuiet` | Resuming a watch after 4,096 updates outside its region with visit budgets of 1, 32 and 4,096. `ns/op` includes the updates and the reads. `ns/drain` times the reads and their checks from the first call through the last completed version, with one clock measurement per drain. |

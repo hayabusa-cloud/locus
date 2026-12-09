@@ -1,4 +1,4 @@
-import Locus.Publication
+import Std
 
 namespace Locus
 
@@ -49,5 +49,14 @@ theorem root_word_injective {va vb ia ib : Nat}
     simpa [word_version_exact ha hia, word_version_exact hb hib] using h
   · have h := congrArg rootSlot same
     simpa [word_slot_exact hia, word_slot_exact hib] using h
+
+theorem lease_generation_increases {generation : Nat}
+    (room : generation < 2^64 - 4) :
+    generation < generation + 4 ∧ generation + 4 < 2^64 := by omega
+
+theorem closure_version_reserve {v subscriptions : Nat}
+    (ordinary : v ≤ (2^47 - 1) - subscriptions - 1)
+    (capacity : subscriptions + 1 ≤ 2^47 - 1) :
+    v + subscriptions + 1 ≤ 2^47 - 1 := by omega
 
 end Locus

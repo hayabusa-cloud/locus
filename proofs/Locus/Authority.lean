@@ -24,9 +24,6 @@ def Registered (s : Shared Reader Watch) (w : Watch) : Prop := ∃ win, s.watche
 def OpenWatch (s : Shared Reader Watch) (w : Watch) : Prop :=
   ∃ win, s.watches w = some win ∧ win.closed = none
 
-def Reserved (lease : Owner → Option Watch) (m : Machine Slot Owner Reader Watch Value Op) : Prop :=
-  ∀ w, OpenWatch m.shared w → ∃ i o, lease o = some w ∧ (m.store.cells i).owner = some o
-
 def Backed (r : Rights Owner Watch) (m : Protocol Slot Owner Reader Watch Value Op) : Prop :=
   ∀ i o, (m.machine.store.cells i).owner = some o →
     match r.lease o with

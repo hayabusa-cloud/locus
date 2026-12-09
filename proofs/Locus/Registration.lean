@@ -11,7 +11,6 @@ section
 variable {Slot Owner Reader Watch Value Op Row : Type}
 variable [DecidableEq Slot] [DecidableEq Owner] [DecidableEq Reader] [DecidableEq Watch]
 variable {p : Program Slot Owner Watch Value Op Row}
-local notation "M" => Machine Slot Owner Reader Watch Value Op
 local notation "X" => Executable Slot Owner Reader Watch Value Op Row
 
 theorem executable_selection {x y : X} (step : Executable.Step p bound x (.invoke a c) y) :
@@ -129,98 +128,6 @@ theorem executable_repeat_close_clear {x y : X}
     have kept := (congrFun windows w).trans live
     exact ⟨kept,cleanup (returned _ done) w win request kept (by simp [closed])⟩
   | _ => cases label
-
--- Returning an already established cut consumes no version. The caller still
--- owns the registered lease and can finish the observations before that cut.
-private theorem close_return (m : M) (book : Cursors Watch Row) (calls : Owner → Request Watch Value Op)
-    (a : Owner) (front back : List (Owner × Writer)) (lane : p.lease a = none)
-    (request : (calls a).cut = .close w) (live : m.shared.watches w = some win)
-    (closed : win.closed = some cut) (clear : ∀ i, (m.store.cells i).owner ≠ some a)
-    (released : ∀ i o, p.lease o = some w → (m.store.cells i).owner ≠ some o) :
-    Executable.Step p bound ⟨⟨m,front ++ (a,⟨base,.acquire⟩)::back⟩,book,calls,misses⟩ (.writer a none true)
-      ⟨⟨m,front ++ (a,⟨base,.returned⟩)::back⟩,book,calls,clearMisses a misses⟩ := by
-  apply Executable.Step.localWork m m book a front back (.refuse _ (by intro h; cases h)) (.idle m) rfl
-  · refine ⟨lane,fun _ _ _ _ => ⟨rfl,rfl⟩,fun _ => clear,?_⟩
-    intro i o who held permit tag
-    left
-    rcases permit with sameOwner | ⟨key,owner,intent⟩
-    · subst o
-      change p.lease a = some who at tag
-      simp_all
-    · have eq := Option.some.inj (owner.symm.trans tag)
-      change (calls a).cut = .activate key ∨ (calls a).cut = .close key at intent
-      rw [request] at intent
-      rcases intent with no | same
-      · cases no
-      · cases same; cases eq; exact ⟨win,live⟩
-  · exact fun _ _ _ _ _ prior => prior
-  · exact fun _ _ held absent => False.elim (absent held)
-  · exact .reset
-  · intro _
-    refine ⟨(by intro h; cases h),.disabled ?_⟩
-    rw [request]
-    rintro ⟨old,found,openHead⟩
-    cases Option.some.inj (live.symm.trans found)
-    simp_all
-  · trivial
-  · exact ⟨rfl,rfl⟩
-  · intro _ who _ asked _ _
-    cases (Cut.close.inj (request.symm.trans asked))
-    exact released
-  · exact fun _ _ _ _ owned absent => False.elim (absent owned)
-
--- If the space closed first, return the watch's unused close frame before
--- replying. A watch that closed individually has already used that frame.
-theorem executable_repeat_close {x entry : X}
-    (run : Executable.Run p bound (.initial slot seed lanes) history x)
-    (inv : Executable.Step p bound x (.invoke a c) entry) (close : c = .close w)
-    (live : x.machine.shared.watches w = some win) (closed : win.closed = some cut)
-    (unique : ∀ o q, p.lease o = some w → p.lease q = some w → o = q) :
-    ∃ cleanup y, (cleanup = [] ∨ cleanup = [.giveBack w]) ∧
-      Executable.Run p bound entry (cleanup ++ [.writer a none true]) y ∧
-      y.machine.store.root = x.machine.store.root ∧ y.machine.shared.watches w = some win ∧
-      (y.machine.shared.watches w).bind Window.closed = some cut ∧
-      (∀ i o, p.lease o = some w → (y.machine.store.cells i).owner ≠ some o) := by
-  have backed := executable_backing run (initial_backing _ _ _ _)
-  have safe := (executable_trace_refines (initial_machine_safe _ _) run).1
-  cases inv with
-  | @invoke m book calls actor front back old req lane available input selected misses =>
-    change req.cut = .close w at close
-    change m.shared.watches w = some win at live
-    have recorded : (m.shared.watches w).bind Window.closed = some cut := by simp [live,closed]
-    let current := set calls a req
-    have request : (current a).cut = .close w := by simpa [current,set] using close
-    have clear : ∀ i, (m.store.cells i).owner ≠ some a := by
-      intro i held
-      apply available
-      simpa only [Program.rights,lane] using backed i a held
-    by_cases held : ∃ i o, p.lease o = some w ∧ (m.store.cells i).owner = some o
-    · obtain ⟨i,o,tag,owned⟩ := held
-      let n := m.reuse i ⟨.free,(m.store.cells i).payload,none⟩ m.shared
-      have give := Executable.Step.giveBack (p := p) (bound := bound)
-        (⟨⟨m,front ++ (a,⟨m.store.root,.acquire⟩)::back⟩,book,current,clearMisses a misses⟩ : X)
-        w win live (by simp [closed]) i o tag owned
-      have noCharge : ∀ j q, p.lease q = some w → (n.store.cells j).owner ≠ some q := by
-        intro j q lease charge
-        cases unique q o lease tag
-        by_cases eq : j = i
-        · simp [n,Machine.reuse,Store.reuse,set,eq] at charge
-        · have oldCharge : (m.store.cells j).owner = some o := by
-            simpa [n,Machine.reuse,Store.reuse,set,eq] using charge
-          exact eq (safe.physical.exclusive j i _ oldCharge owned)
-      have noCandidate : ∀ j, (n.store.cells j).owner ≠ some a := by
-        intro j charge
-        by_cases eq : j = i
-        · simp [n,Machine.reuse,Store.reuse,set,eq] at charge
-        · exact clear j (by simpa [n,Machine.reuse,Store.reuse,set,eq] using charge)
-      have reply := close_return (p := p) (bound := bound) (base := m.store.root)
-        (misses := clearMisses a misses) n book current a front back lane request live closed noCandidate noCharge
-      exact ⟨_,_,.inr rfl,.next give (.next reply (.refl _)),rfl,live,recorded,noCharge⟩
-    · have reply := close_return (p := p) (bound := bound) (base := m.store.root)
-        (misses := clearMisses a misses) m book current a front back lane request live closed clear
-        (fun i o tag charge => held ⟨i,o,tag,charge⟩)
-      exact ⟨[],_,.inl rfl,.next reply (.refl _),rfl,live,recorded,
-        fun i o tag owned => held ⟨i,o,tag,owned⟩⟩
 
 end
 end Locus

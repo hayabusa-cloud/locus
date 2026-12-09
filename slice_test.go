@@ -17,6 +17,63 @@ func bothChanges(got []locus.Change, a, b locus.Change) bool {
 	return len(got) == 2 && slices.Contains(got, a) && slices.Contains(got, b)
 }
 
+func TestWatchSlab(t *testing.T) {
+	for _, sign := range []int32{1, -1} {
+		ball := func(x, y, z, r int32) locus.Shape {
+			return makeShape(t, spec.Shape{Dim: 3, A: [3]int32{x, y, sign * z}, Radius: r})
+		}
+		s := newSpace(t, config(3))
+		box, _ := insert(t, s, makeShape(t, spec.Shape{Dim: 3, Box: true,
+			A: [3]int32{1, 2, min(0, sign)}, B: [3]int32{4, 4, max(0, sign)}}))
+		edge, _ := insert(t, s, ball(2, 0, 1, 0))
+		insert(t, s, ball(-3, -3, 1, 0))
+		first, second := ball(0, 0, -2, 3), ball(0, 0, -3, 4)
+		w, err := s.Watch(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if members := initial(t, w); len(members) != 1 || members[box].Dimensions() != 3 {
+			t.Fatal("initial slab members", members)
+		}
+		start := w.Version()
+		regions := [2]locus.Shape{second, first}
+		for i := range 8 {
+			if v, err := w.Region(regions[i%2]); err != nil || v != start+locus.Version(i+1) {
+				t.Fatal("paused slab move", sign, i, v, err)
+			}
+		}
+		var dst [1]locus.Change
+		for i := range 8 {
+			want := iox.ErrMore
+			if i == 7 {
+				want = iox.ErrWouldBlock
+			}
+			if b, err := w.Read(dst[:], 1); b != (locus.Batch{Through: start + locus.Version(i+1)}) || err != want {
+				t.Fatal("quiet slab visit", sign, i, b, err)
+			}
+		}
+		expect := func(q locus.Shape, id locus.ID, kind locus.Kind) {
+			t.Helper()
+			v, err := w.Region(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, b, err := changes(t, w)
+			if !slices.Equal(rows, []locus.Change{{ID: id, Version: v, Kind: kind}}) || b.Through != v || err != iox.ErrWouldBlock {
+				t.Fatal("slab crossing", sign, rows, b, err)
+			}
+		}
+		expect(ball(0, 0, 2, 3), edge, locus.Enter)
+		expect(first, edge, locus.Exit)
+		// The unit ball widens the extent to two and touches only the larger sphere.
+		tangent, _ := insert(t, s, ball(0, 3, 1, 1))
+		expect(second, tangent, locus.Enter)
+		if err := w.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestWatchPlane(t *testing.T) {
 	for normal := range 3 {
 		const height = 11
@@ -259,10 +316,78 @@ func TestWatchSegment(t *testing.T) {
 	}
 }
 
+func TestWatchThinRows(t *testing.T) {
+	for _, dim := range []int{2, 3} {
+		for axis := range dim {
+			at := func(x, y, z int32) (p [3]int32) {
+				p[axis], p[(axis+1)%dim] = x, y
+				if dim == 3 {
+					p[(axis+2)%dim] = z
+				}
+				return p
+			}
+			ball := func(x, y, z, r int32) locus.Shape {
+				return makeShape(t, spec.Shape{Dim: dim, A: at(x, y, z), Radius: r})
+			}
+			s := newSpace(t, config(dim))
+			box, _ := insert(t, s, makeShape(t, spec.Shape{Dim: dim, A: at(-4, 0, 0), B: at(4, 1, 1), Box: true}))
+			origin, _ := insert(t, s, ball(0, 0, 0, 0))
+			first, _ := insert(t, s, ball(0, 1, 1, 0))
+			second, _ := insert(t, s, ball(1, 1, 1, 0))
+
+			a, b := ball(0, -1, 0, 1), ball(0, 0, 0, 0)
+			w, err := s.Watch(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := initial(t, w); len(got) != 2 || got[origin] != b || got[box].Dimensions() != dim {
+				t.Fatal("initial thin extent", got)
+			}
+			start := w.Version()
+			for i := range 12 {
+				v, err := w.Region(b)
+				if err != nil || v != start+locus.Version(i)+1 {
+					t.Fatalf("%dD axis %d paused move %d: %d, %v", dim, axis, i, v, err)
+				}
+				a, b = b, a
+			}
+			var row [1]locus.Change
+			for i := 1; i <= 12; i++ {
+				batch, err := w.Read(row[:], 1)
+				want := iox.ErrMore
+				if i == 12 {
+					want = iox.ErrWouldBlock
+				}
+				if batch != (locus.Batch{Through: start + locus.Version(i)}) || err != want {
+					t.Fatalf("%dD axis %d quiet read %d: %+v, %v", dim, axis, i, batch, err)
+				}
+			}
+			left := origin
+			for x, entered := range []locus.ID{first, second} {
+				v, err := w.Region(ball(int32(x), 2, 1, 1))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, batch, err := changes(t, w)
+				if batch.Through != v || err != iox.ErrWouldBlock || !bothChanges(got,
+					locus.Change{ID: left, Version: v, Kind: locus.Exit},
+					locus.Change{ID: entered, Version: v, Kind: locus.Enter}) {
+					t.Fatalf("%dD axis %d upper row: %v, %+v, %v", dim, axis, got, batch, err)
+				}
+				left = entered
+			}
+			if err := w.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestWatchLatticeWitness(t *testing.T) {
 	for _, dim := range []int{2, 3} {
 		s := newSpace(t, config(dim))
 		id, _ := insert(t, s, region(t, 1, dim))
+		insert(t, s, point(t, 0, dim)) // Keep the width-two extent at a branch.
 		old := makeShape(t, spec.Shape{Dim: dim, A: [3]int32{2, 2}, Radius: 2})
 		next := makeShape(t, spec.Shape{Dim: dim, A: [3]int32{3, 3}, Radius: 3})
 		for x := int32(-1); x <= 1; x++ {

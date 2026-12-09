@@ -37,6 +37,18 @@ func spread3(x uint64) uint64 {
 	return (x | x<<2) & 0x1249_2492_4924_9249
 }
 
+// firstVacant selects the lowest free slot in a frame with room for an insert.
+// If the live entities occupy consecutive slots from zero, the next slot is free.
+func (f *frame) firstVacant() int {
+	records := f.entities[:f.count]
+	for i := range records {
+		if !records[i].live() {
+			return i
+		}
+	}
+	return len(records)
+}
+
 // rank finds where to insert an entry, ordered by Morton key and then slot.
 func (f *frame) rank(key uint64, slot uint32) int {
 	lo, hi := 0, f.count
@@ -63,17 +75,18 @@ func moveRank[T any](rows []T, from, to int, value T) {
 }
 
 func (s *Space) updateTree(f, old *frame, slot uint32) {
-	before, after := old.entities[slot], f.entities[slot]
+	before, after := &old.entities[slot], &f.entities[slot]
+	wasLive, live := before.live(), after.live()
 	from := old.count
-	if before.live {
+	if wasLive {
 		from = old.rank(before.key, slot)
 	}
 	to := from
 	switch {
-	case !after.live:
+	case !live:
 		f.count--
 		to = f.count
-	case !before.live:
+	case !wasLive:
 		f.count++
 		to = old.rank(after.key, slot)
 	case before.key != after.key:
@@ -82,8 +95,8 @@ func (s *Space) updateTree(f, old *frame, slot uint32) {
 			to-- // Removing the old entry shifts the destination one place left.
 		}
 	}
-	cover := bounds{valid: after.live}
-	if after.live {
+	cover := bounds{valid: live}
+	if live {
 		cover.lo, cover.hi = after.shape.Bounds()
 	}
 	moveRank(f.order, from, to, slot)
