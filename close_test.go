@@ -56,6 +56,62 @@ func TestWatchAfterSeal(t *testing.T) {
 	}
 }
 
+func TestClosePreservesUnreadCrossing(t *testing.T) {
+	for _, dim := range []int{2, 3} {
+		s := newSpace(t, config(dim))
+		a, b, c := point(t, 0, dim), point(t, 1, dim), point(t, 2, dim)
+		id, _ := insert(t, s, a)
+		watch := func(q locus.Shape) locus.Subscription {
+			t.Helper()
+			w, err := s.Watch(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			initial(t, w)
+			return w
+		}
+
+		// The live watch reuses a slot with an earlier closing version.
+		if err := watch(a).Cancel(); err != nil {
+			t.Fatal(err)
+		}
+		live, draining, canceled := watch(c), watch(a), watch(a)
+		exit, err := s.Replace(id, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut, err := draining.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := canceled.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reverse the last move after both closes, then move to a new point.
+		if _, err := s.Replace(id, a); err != nil {
+			t.Fatal(err)
+		}
+		enter, err := s.Replace(id, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, batch, err := changes(t, draining)
+		if err != nil || batch.Closed != cut || batch.Through != exit ||
+			len(got) != 1 || got[0] != (locus.Change{ID: id, Version: exit, Kind: locus.Exit}) {
+			t.Fatal("draining watch", got, batch, err)
+		}
+		got, batch, err = changes(t, live)
+		if err != iox.ErrWouldBlock || batch.Through != enter ||
+			len(got) != 1 || got[0] != (locus.Change{ID: id, Version: enter, Kind: locus.Enter}) {
+			t.Fatal("live watch", got, batch, err)
+		}
+		if err := live.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestReadReturnsFinalBatch(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

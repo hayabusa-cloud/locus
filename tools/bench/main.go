@@ -24,7 +24,7 @@ import (
 
 type distribution struct{ P50, P99, P999 int64 }
 type report struct {
-	Go, OS, Arch                                                string
+	Go, OS, Arch, ReadBackoff                                   string
 	Processors, Dimensions, Entities, Writers, Operations, Rate int
 	ProvisionedBytes                                            uint64
 	Attempts, CapacityRefusals                                  uint64
@@ -153,13 +153,15 @@ func run() error {
 		if err != iox.ErrMore && err != iox.ErrWouldBlock {
 			return fmt.Errorf("read: %w", err)
 		}
+		// A caught-up read may still deliver changes or finish a quiet version.
+		idle := err == iox.ErrWouldBlock && batch.Count == 0 && uint64(batch.Through) == through
 		changes += batch.Count
 		stamp := time.Since(origin).Nanoseconds()
 		for through < uint64(batch.Through) {
 			through++
 			prefixes[through-base] = stamp
 		}
-		if err == iox.ErrWouldBlock {
+		if idle {
 			select {
 			case failure := <-failures:
 				return failure
@@ -181,7 +183,7 @@ func run() error {
 		completion[i] = prefixes[i+1] - starts[i+1]
 	}
 	result := report{Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, Processors: runtime.GOMAXPROCS(0),
-		Dimensions: *dim, Entities: *entities, Writers: *writers, Operations: *operations, Rate: *rate,
+		Dimensions: *dim, Entities: *entities, Writers: *writers, Operations: *operations, Rate: *rate, ReadBackoff: "idle",
 		ProvisionedBytes: s.Bytes(), Attempts: attempts.Load(), CapacityRefusals: refusals.Load(), Changes: changes,
 		DurationNS: duration.Nanoseconds(), SuccessfulPerSecond: float64(*operations) / duration.Seconds(),
 		PublicationNS: quantiles(publication), CompletePrefixNS: quantiles(completion)}

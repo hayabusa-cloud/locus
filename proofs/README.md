@@ -34,7 +34,7 @@ The default build checks every module imported by `Locus.lean`. A theorem cited 
 
 ## What the checks cover
 
-Four physical addresses serve material updates and snapshots across closing versions. Several watches can owe the same payload. Each distinct owed material version occupies an address. A reader validates the version after sampling its crossing bit. Two bits per watch suffice to report an entity update and compute its next crossing from the new contact. [Frames](Locus/Frames.lean) · [Concurrent lookup](Locus/Audience.lean) · [Crossings](Locus/Crossing.lean)
+Four physical addresses serve material updates and snapshots across closing versions. Several watches can owe the same payload. Each distinct owed material version occupies an address. A reader validates the version after sampling its crossing bit. For each open watch, two bits suffice to report an entity update and recover both endpoint contacts. A separate bit records whether that slot was open when the frame was published. [Frames](Locus/Frames.lean) · [Concurrent lookup](Locus/Audience.lean) · [Crossings](Locus/Crossing.lean)
 
 The endpoint decoder recovers the old or new memberships from the preceding entity move. It obtains fresh contacts when the shape matches neither endpoint. [Endpoint reuse](Locus/Endpoints.lean)
 
