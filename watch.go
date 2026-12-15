@@ -73,6 +73,7 @@ func (s *Space) Watch(region Shape) (Subscription, error) {
 		}
 		f := s.copyFrame(dst, base)
 		f.watches[sub.slot] = registration{region: region, lease: sub.lease}
+		f.crossings[sub.slot/64].open |= uint64(1) << (sub.slot % 64)
 		f.change = delta{kind: watchOp, slot: sub.slot}
 		w.initial = traversal{walk: newWalk(s.leaves, f.count), region: region}
 		w.next.Store(v)

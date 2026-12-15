@@ -69,6 +69,15 @@ theorem masks_exact (old next : BitVec 64) (i : Fin 64) :
   simp only [BitVec.getLsbD_xor]
   cases old.getLsbD i <;> cases next.getLsbD i <;> decide
 
+-- The surviving slots can reuse both contact vectors from the previous move.
+theorem open_masks (old next active : BitVec 64) (i : Fin 64) :
+    let before := old &&& active
+    let after := next &&& active
+    change (before.getLsbD i) (after.getLsbD i) =
+      if active.getLsbD i then change (old.getLsbD i) (next.getLsbD i) else none := by
+  simp only [BitVec.getLsbD_and]
+  cases active.getLsbD i <;> simp [change]
+
 theorem same_entity [DecidableEq E] [DecidableEq W] (hit : S → S → Bool) (state : Spatial E W S)
     (w : W) (e : E) (middle after : Option S) :
     let next := spatialApply state (.entity e middle)

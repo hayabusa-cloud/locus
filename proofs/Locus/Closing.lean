@@ -166,6 +166,31 @@ theorem close_available (ok : Valid s) (ready : s.cached = s.actual) (mine : Slo
       .close p ready rfl, rfl, ?_, by simp [p, t, h]⟩
     simp [p, t, record, Nat.max_eq_right (Nat.le_succ_of_le (ok.published _))]
 
+private theorem cut_after (run : Run s u) (w : Slot) :
+    u.actual w = s.actual w ∨ s.head < u.actual w := by
+  induction run with
+  | refl => exact .inl rfl
+  | next step _ ih =>
+    rcases ih with same | later
+    · rw [same]
+      cases step with
+      | announce | help | ordinary => exact .inl rfl
+      | close ready named => simp only [record]; split <;> omega
+    · exact .inr (Nat.lt_of_le_of_lt (head_forward step) later)
+
+-- The registration was open when its frame was published. A cut newer
+-- than that frame excludes every later edit from this watch's window.
+theorem contact_open {base head sample : State} (ok : Valid base)
+    (since : Run base head) (scan : Run head sample) (same : sample.head = head.head)
+    (ready : head.cached = head.actual) (prior : base.actual w < start)
+    (active : start ≤ base.head) (future : head.head < v) :
+    sample.cached w ≤ base.head ↔ sample.actual w < start ∨ v < sample.actual w := by
+  rw [protected_head scan same ready]
+  have bound := (run_valid (run_valid ok since) scan).published w
+  have cuts := cut_after scan w
+  have earlier := cut_after since w
+  omega
+
 -- An earlier lease closed before activation. A live lease can reach its own
 -- closing version but cannot advance beyond it.
 theorem retained_interval {start next cut v : Nat} (started : start ≤ next)

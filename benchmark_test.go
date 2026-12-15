@@ -284,6 +284,42 @@ func BenchmarkReplacePopulated(b *testing.B) {
 	}
 }
 
+func BenchmarkReplaceAfterCancel(b *testing.B) {
+	for _, dim := range []int{2, 3} {
+		for _, used := range []int{0, 1024} {
+			b.Run(fmt.Sprintf("%dD/%d", dim, used), func(b *testing.B) {
+				c := config(dim)
+				c.Entities, c.Subscriptions, c.Writers = 256, 1024, 1
+				s := newSpace(b, c)
+				watches := make([]locus.Subscription, used)
+				for i := range watches {
+					w, err := s.Watch(region(b, 1, dim))
+					if err != nil {
+						b.Fatal(err)
+					}
+					initial(b, w)
+					watches[i] = w
+				}
+				for _, w := range watches {
+					if err := w.Cancel(); err != nil {
+						b.Fatal(err)
+					}
+				}
+				// Each update introduces one endpoint absent from the previous move.
+				a, p, q := point(b, 0, dim), point(b, 1, dim), point(b, 2, dim)
+				id, _ := insert(b, s, a)
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := s.Replace(id, p); err != nil {
+						b.Fatal(err)
+					}
+					a, p, q = p, q, a
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkObserve(b *testing.B) {
 	for _, dim := range []int{2, 3} {
 		b.Run(fmt.Sprintf("%dD", dim), func(b *testing.B) {

@@ -28,6 +28,7 @@ type registration struct {
 
 type crossingWord struct {
 	changed atomic.Uint64 // Reclaimers and readers may sample this during address reuse.
+	open    uint64        // Slots accepting contacts at this frame's version.
 	inside  uint64        // Membership after the edit, read from a protected frame.
 }
 
@@ -230,19 +231,19 @@ func (f *frame) contactSource(shape Shape) contactSource {
 	return testContact
 }
 
-func (word *crossingWord) contacts(source contactSource, watches []registration, shape Shape) uint64 {
+func (word *crossingWord) contacts(source contactSource, open uint64, watches []registration, shape Shape) uint64 {
 	switch source {
 	case afterContact:
-		return word.inside
+		return word.inside & open
 	case beforeContact:
-		return word.inside ^ word.changed.Load()
+		return (word.inside ^ word.changed.Load()) & open
 	case emptyContact:
 		return 0
 	}
 	var mask uint64
-	for bit := range watches {
-		r := &watches[bit]
-		if r.lease != 0 && shape.Intersects(r.region) {
+	for ; open != 0; open &= open - 1 {
+		bit := bits.TrailingZeros64(open)
+		if shape.Intersects(watches[bit].region) {
 			mask |= uint64(1) << bit
 		}
 	}
@@ -256,10 +257,11 @@ func (f *frame) markCrossings(base *frame, after Shape) {
 	oldSource, newSource := base.contactSource(before), base.contactSource(after)
 	for group := range f.crossings {
 		start := group * 64
-		watches := f.watches[start:min(start+64, len(f.watches))]
+		watches := f.watches[start:]
+		open := f.crossings[group].open
 		word := &base.crossings[group]
-		old := word.contacts(oldSource, watches, before)
-		next := word.contacts(newSource, watches, after)
+		old := word.contacts(oldSource, open, watches, before)
+		next := word.contacts(newSource, open, watches, after)
 		f.crossings[group].inside = next
 		f.crossings[group].changed.Store(old ^ next)
 	}
@@ -276,6 +278,19 @@ func (s *Space) copyFrame(dst int, base uint64) *frame {
 	f.count = old.count
 	copy(f.tree, old.tree)
 	copy(f.watches, old.watches)
+	for i := range f.crossings {
+		f.crossings[i].open = old.crossings[i].open
+	}
+	if base&marker != 0 {
+		// Consecutive closes share one frame. Retire those watches from
+		// future contacts, keeping their leases to protect unread events.
+		material := old.state.Load() >> recipientBits
+		for i := range s.watches {
+			if s.watches[i].closed.Load() > material {
+				f.crossings[i/64].open &^= uint64(1) << (i % 64)
+			}
+		}
+	}
 	f.change = delta{}
 	return f
 }
