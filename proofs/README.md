@@ -1,6 +1,6 @@
 # Proofs
 
-This Lean project checks Locus’s spatial queries, subscription events and concurrent updates in a sequentially consistent model. It has no external Lean dependencies. Install the version named in `lean-toolchain` (Lean 4.35.0), then run the following commands from the repository root.
+This Lean project checks a sequentially consistent model of spatial queries, subscription events and concurrent updates in the locus package. It has no external Lean dependencies. Install the version named in `lean-toolchain` (Lean 4.35.0), then run the following commands from the repository root.
 
 ```sh
 cd proofs
