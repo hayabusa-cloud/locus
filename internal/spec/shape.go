@@ -2,7 +2,7 @@
 // Use of this source code is governed by a MIT-style
 // license that can be found in the LICENSE file.
 
-// Package spec provides independent reference implementations for testing Locus.
+// Package spec provides independent reference implementations for testing the locus package.
 package spec
 
 import "math/big"

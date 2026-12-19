@@ -9,7 +9,13 @@
 
 Indexación espacial sin bloqueos y eventos de región para Go.
 
-Locus indexa puntos, discos y rectángulos en dos dimensiones, y puntos, bolas y cajas en tres. Una instantánea permite consultar una versión mientras otros actualizan el espacio. Una suscripción enumera las entidades que intersectan la región al principio y luego informa de cada entrada (`Enter`) y salida (`Exit`). Las coordenadas y los radios son enteros de rango limitado. Tocar el borde de la región cuenta como intersección.
+## Descripción general
+
+El paquete locus es una biblioteca de Go para consultar un espacio de dos o tres dimensiones y seguir las entradas y salidas de entidades en una región. Cada entidad tiene un ID y una figura. Pertenece a la región si su figura y la región tienen al menos un punto en común.
+
+Una instantánea permite hacer varias consultas sobre la misma versión mientras otras goroutines actualizan el espacio. Entre dos instantáneas, una entidad puede entrar en una región en una actualización y salir en la siguiente.
+
+Para observar ambos cambios, inicie una suscripción con `Watch`. En una sola operación atómica, la suscripción registra la versión inicial y empieza a seguir los cambios. Así, aunque una entidad entre o salga mientras se lee la lista inicial, el evento `Enter` o `Exit` correspondiente se puede leer después.
 
 ## Instalación
 
@@ -17,17 +23,33 @@ Locus indexa puntos, discos y rectángulos en dos dimensiones, y puntos, bolas y
 go get code.hybscloud.com/locus
 ```
 
-Requiere Go 1.27 o posterior en Linux de 64 bits. Locus usa `iox` para indicar cuándo seguir leyendo o reintentar y `spin` para espaciar los reintentos cuando compiten varios escritores. La aplicación inicia las operaciones y se encarga del tiempo, la red y sus propias reglas.
+El paquete locus requiere Go 1.27 o posterior en Linux de 64 bits. Usa `iox` para indicar cuándo continuar o reintentar y `spin` para espaciar los reintentos cuando compiten varios escritores. La aplicación inicia las operaciones y gestiona el tiempo, la red y sus propias reglas.
 
-## Operaciones
+## Figuras y regiones
 
-Para usar `Watch`, asigne a `Config.Subscriptions` un valor de al menos 1. Puede dejarlo en cero si solo necesita actualizar entidades y consultar instantáneas.
+En dos dimensiones puede usar puntos, discos y rectángulos. En tres, puntos, bolas y cajas. Elija una unidad común para las coordenadas y los radios. Los constructores aceptan coordenadas enteras entre `-locus.Limit` y `locus.Limit` y radios enteros entre cero y `locus.Limit`.
 
-En el [ejemplo de suscripción](examples/watch/main.go), un punto en el borde de un disco se mueve una unidad hacia fuera. Tanto la instantánea anterior como la lista inicial de la suscripción incluyen el punto. `Read` devuelve un evento `Exit` con la versión del movimiento.
+El borde de un disco también forma parte de él. Use `Intersects` para comprobar directamente si dos figuras tienen algún punto en común.
 
-```sh
-GOWORK=off go run code.hybscloud.com/locus/examples/watch
+```go
+disk, err := locus.Circle(0, 0, 10)
+if err != nil {
+	panic(err)
+}
+for _, x := range []int32{10, 11} {
+	p, err := locus.Point(x, 0)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(x, disk.Intersects(p))
+}
+// 10 true
+// 11 false
 ```
+
+## Operaciones sobre el espacio
+
+Indique la dimensión y las capacidades al llamar a `locus.New`. Reserve al menos un espacio para una entidad, otro para una instantánea y otro para un escritor. Asigne a `Config.Subscriptions` el número de suscripciones simultáneas que necesita. Puede dejarlo en cero si solo va a actualizar entidades y consultar instantáneas.
 
 | API | Qué permite hacer |
 |-----|-----------------|
@@ -40,19 +62,69 @@ GOWORK=off go run code.hybscloud.com/locus/examples/watch
 | `Close`, `Cancel` de una suscripción | Cerrar la suscripción y leer los cambios pendientes, o descartarlos |
 | `Close`, `Settled` de un espacio | Cerrar el espacio y comprobar si se han liberado los recursos de lectura y escritura |
 
-Conserve la instantánea hasta que terminen todas sus consultas. Asigne un único responsable a cada cursor y a cada suscripción. Otras goroutines pueden actualizar entidades al mismo tiempo. `Batch.Through` indica la última versión que la suscripción ha terminado de leer. Para cerrar una suscripción y conservar sus eventos pendientes, llame a `Close`, termine `Initial` y llame a `Read` hasta que devuelva `nil`. Para descartarlos, llame a `Cancel`. El cierre por sí solo no genera eventos `Exit`.
+`Replace` conserva el ID de la entidad. Tras eliminarla con `Remove`, una nueva entidad recibe un ID distinto aunque ocupe la misma posición.
 
-Procese `dst[:batch.Count]` antes de comprobar el error de `Read`. `iox.ErrMore` indica que queda trabajo, aunque la llamada no haya devuelto ningún cambio. `iox.ErrWouldBlock` indica que `Read` ha alcanzado la versión que vio al comenzar la llamada. Los dos errores y el `nil` final pueden acompañar a un lote con cambios. `Next` e `Initial` también devuelven `nil` al terminar. Una escritura puede devolver `iox.ErrWouldBlock` si no hay capacidad disponible. La aplicación proporciona los búferes y decide cuándo reintentar. [Contrato de la API](spec.md)
+### Un punto sale del disco
 
-## Construcción
+El [ejemplo de suscripción](examples/watch/main.go) inserta el punto `(10, 0)`, abre una suscripción al disco anterior y toma una instantánea. Antes de leer los resultados, mueve el punto a `(11, 0)`.
 
-Locus ordena las entidades por su clave de Morton y guarda la caja que envuelve cada subárbol. El escritor copia la versión actual, modifica la copia y la publica con una sola operación de comparación e intercambio con consistencia secuencial. `New` reserva de antemano cuatro marcos espaciales y los espacios para los lectores y escritores. Las operaciones posteriores usan esa memoria. El coste de copiar un marco es proporcional a la capacidad configurada para entidades y suscripciones. Para reutilizarlo puede ser necesario comprobar qué versiones siguen usando los escritores, las instantáneas y las suscripciones. Una consulta puede visitar todas las entidades. [Algoritmo](formal/machine.md) · [Costes de tiempo y espacio](formal/refine.md#resource-and-progress-bounds)
+```sh
+GOWORK=off go run code.hybscloud.com/locus/examples/watch
+```
 
-La garantía de progreso sin bloqueos se aplica al conjunto del sistema. Requiere memoria y puestos de escritura disponibles, operaciones atómicas que progresen y que la aplicación respete la vida útil de cada recurso. Una llamada concreta puede reintentarse indefinidamente. Una suscripción en pausa puede llenar el historial. En ese caso, una actualización puede devolver `iox.ErrWouldBlock` sin publicar nada. El cierre reutiliza el marco actual.
+```text
+moved outside at version 4
+initial members at version 3: 1
+snapshot matches at version 3: 1
+Exit at version 4
+closed at version 5, read through 4
+settled: true
+```
+
+Tanto `Initial` como la consulta de la instantánea encuentran el punto en la versión 3. Aunque la aplicación ya ha cerrado la suscripción cuando llama a `Read`, recibe el evento `Exit` de la versión 4. El cierre en la versión 5 no genera salidas adicionales.
+
+### Lectura por lotes
+
+Pase a `Next`, `Initial` y `Read` un búfer no vacío y un límite de visitas positivo. El búfer limita el número de resultados y el límite de visitas determina cuánto se examina del índice o del historial en cada llamada. Una visita puede no generar ningún resultado.
+
+En una consulta de instantánea, procese `dst[:n]` después de cada llamada a `Next`. En el [ejemplo de ocupación](example_test.go), la primera llamada visita la raíz del árbol y devuelve `(0, iox.ErrMore)`. La segunda encuentra una coincidencia y vuelve a devolver `iox.ErrMore`. Si solo necesita saber si la región está ocupada, puede detenerse ahí. Llame a `Release` cuando termine el último lector de la instantánea.
+
+Asigne un único responsable a cada cursor y a cada suscripción. Recoja `dst[:n]` en cada llamada a `Initial`, incluida la que devuelve `nil`, antes de llamar a `Read`. A continuación, procese `dst[:batch.Count]` antes de comprobar el error de `Read`. Cualquiera de los tres resultados siguientes puede acompañar a un lote con cambios.
+
+| Resultado | Paso siguiente |
+|---|---|
+| `iox.ErrMore` | Reanude la misma operación aunque no haya devuelto resultados. |
+| `iox.ErrWouldBlock` | `Read` ha alcanzado la versión que observó al comenzar la llamada. Vuelva a leer cuando haya más actualizaciones. |
+| `nil` | `Next` o `Initial` ha terminado. En el caso de `Read`, la suscripción ha alcanzado la versión de cierre `Batch.Closed` y ha liberado su plaza. |
+
+### Una versión en dos lecturas
+
+La suscripción informa de las entradas y salidas de la región. Un punto que se desplaza dentro de la región no genera eventos. Una sola llamada a `Region` puede hacer que varios puntos entren a la vez.
+
+En el [ejemplo de los dos puntos](example_test.go), la región se amplía en la versión 5 y pasa a incluir ambos puntos. En el búfer solo cabe un cambio.
+
+| Llamada a `Read` | Evento | `Change.Version` | `Batch.Through` | Resultado |
+|---|---|---|---|---|
+| 1 | `Enter` | 5 | 4 | `iox.ErrMore` |
+| 2 | `Enter` | 5 | 5 | `iox.ErrWouldBlock` |
+
+`Batch.Through` indica la última versión que la suscripción ha terminado de comprobar. Como los dos puntos entraron a la vez, espere a que `Through` llegue a 5 antes de publicar la nueva lista de miembros. Incluso una versión sin eventos puede hacer avanzar `Through`.
+
+Para conservar los eventos pendientes, llame a `Close`, termine `Initial` y llame a `Read` hasta que devuelva `nil`. En la última lectura, `Batch.Through` indica la versión inmediatamente anterior a `Batch.Closed`. Para descartar los eventos sin leer, llame a `Cancel`. [Contrato de la API](spec.md)
+
+## Almacenamiento y progreso
+
+`New` reserva cuatro bloques de memoria, cada uno con capacidad para una copia completa del índice espacial. También reserva los recursos de lectura y escritura configurados. Las operaciones posteriores reutilizan esa memoria. El paquete locus ordena las figuras por la clave de Morton de sus centros. Cada subárbol tiene una caja envolvente que permite omitir ramas enteras durante una consulta. En el peor caso se visitan todas las entidades.
+
+Para actualizar el índice, un escritor copia el bloque actual, modifica la copia y la publica con una sola operación de comparación e intercambio con consistencia secuencial. El tiempo de copia es proporcional a la capacidad configurada para entidades y suscripciones. Para reutilizar un bloque puede ser necesario comprobar cuáles siguen usando los escritores, las instantáneas y las suscripciones. [Algoritmo](formal/machine.md) · [Costes de tiempo y espacio](formal/refine.md#resource-and-progress-bounds)
+
+En las actualizaciones y la obtención de instantáneas, la garantía de progreso sin bloqueos se aplica al conjunto del sistema. Requiere memoria y plazas de escritura disponibles, operaciones atómicas que progresen y que la aplicación respete la vida útil de cada recurso. Una llamada concreta puede reintentarse indefinidamente.
+
+Una suscripción en pausa puede retener tanto historial que impida otra actualización. Si una escritura devuelve `iox.ErrWouldBlock`, no ha publicado nada. Avanzar en la lectura de una suscripción o liberar una instantánea puede dejar un bloque disponible. Con una plaza de escritura libre, se puede cerrar el espacio o una suscripción reutilizando el bloque actual.
 
 ## Pruebas
 
-Ejecute las pruebas de Go desde la raíz del repositorio de Locus. Las pruebas comparan la geometría y el historial de eventos con implementaciones independientes, exploran los órdenes posibles de un conjunto pequeño de operaciones concurrentes, ejecutan el detector de carreras de datos y comprueban las asignaciones de memoria en el primer uso y en usos posteriores.
+Ejecute las pruebas de Go desde la raíz del repositorio de locus. Las pruebas comparan la geometría y el historial de eventos con implementaciones independientes, exploran los órdenes posibles de un conjunto pequeño de operaciones concurrentes, ejecutan el detector de carreras de datos y comprueban las asignaciones de memoria en el primer uso y en usos posteriores.
 
 ```sh
 bash verify.sh go

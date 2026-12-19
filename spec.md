@@ -4,7 +4,7 @@ A `Space` has two or three dimensions. Callers choose one unit for all integer c
 
 `Shape.Bounds` returns the lower and upper corners of the smallest axis-aligned box containing the whole shape. Each corner is a `[3]int32` in x, y, z order. Both z coordinates are zero in 2D. A disk centered at `(Limit, 0)` with radius 1 has an upper x coordinate of `Limit + 1`. The zero-value `Shape` returns two zero arrays.
 
-`New` allocates four spatial frames and storage for the configured entities, subscriptions, snapshots and writers. Runtime operations use this fixed storage. A mutation that returns `iox.ErrWouldBlock` has published no version. If `Watch` claimed a subscription slot before it ran out of frames, releasing the slot consumes that generation. A reader finishing a version or a caller releasing a handle can make space available. Publication and reader protection use sequentially consistent 64-bit atomics. Locus supports Go 1.27 or later on 64-bit Linux.
+`New` allocates four spatial frames and storage for the configured entities, subscriptions, snapshots and writers. Runtime operations use this fixed storage. A mutation that returns `iox.ErrWouldBlock` has published no version. If `Watch` claimed a subscription slot before it ran out of frames, releasing the slot consumes that generation. A reader finishing a version or a caller releasing a handle can make space available. Publication and reader protection use sequentially consistent 64-bit atomics. Package locus supports Go 1.27 or later on 64-bit Linux.
 
 ## Updates and identity
 
@@ -14,7 +14,7 @@ Two valid `Shape` values in the same dimension compare equal with `==` exactly w
 
 An entity ID belongs to one space and one insertion. Removing an entity retires its ID. Reusing the slot gives the new entity a different ID. An update that checks a missing or retired ID returns `ErrStale`. IDs can be compared and kept after the space is gone without keeping its storage alive.
 
-The current state, retained states and writers’ private candidates share four frames. A change that needs another frame returns `iox.ErrWouldBlock` when all four are occupied. Closing a subscription or the space advances the version on the current frame. Versions start at one and increase with every publication. Locus reserves enough version numbers to close every subscription and the space. Version and handle generation counters never wrap. Exhaustion returns `ErrExhausted`. Compare versions only within the same space.
+The current state, retained states and writers’ private candidates share four frames. A change that needs another frame returns `iox.ErrWouldBlock` when all four are occupied. Closing a subscription or the space advances the version on the current frame. Versions start at one and increase with every publication. Package locus reserves enough version numbers to close every subscription and the space. Version and handle generation counters never wrap. Exhaustion returns `ErrExhausted`. Compare versions only within the same space.
 
 ## Snapshots
 
